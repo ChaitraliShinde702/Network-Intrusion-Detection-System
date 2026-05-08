@@ -236,7 +236,7 @@ public class NidsEngineService {
         blockEvent.put("attackType", attackType);
         blockEvent.put("severity", severity);
         blockEvent.put("blockedAt", blockedIp.getBlockedAt());
-        messagingTemplate.convertAndSend("/topic/blocked", blockEvent);
+        messagingTemplate.convertAndSend("/topic/blocked", (Object) blockEvent);
     }
 
     /**
