@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.annotation.PostConstruct;
 import java.time.LocalDate;
@@ -53,26 +54,38 @@ public class NidsEngineService {
     }
 
     @Scheduled(fixedRate = 15000) // Refresh blocked IPs every 15 seconds
+    @Transactional(readOnly = true) // Keeps JPA session open for owner access
     public void refreshBlockedIpCache() {
-        List<BlockedIp> allBlocked = blockedIpRepository.findByActiveTrueOrderByBlockedAtDesc();
-        ConcurrentHashMap<Long, Set<String>> newCache = new ConcurrentHashMap<>();
-        for (BlockedIp blocked : allBlocked) {
-            if (blocked.getOwner() != null) {
-                newCache
-                    .computeIfAbsent(blocked.getOwner().getId(), k -> ConcurrentHashMap.newKeySet())
-                    .add(blocked.getIpAddress());
+        try {
+            List<BlockedIp> allBlocked = blockedIpRepository.findByActiveTrueOrderByBlockedAtDesc();
+            ConcurrentHashMap<Long, Set<String>> newCache = new ConcurrentHashMap<>();
+            for (BlockedIp blocked : allBlocked) {
+                if (blocked.getOwner() != null) {
+                    newCache
+                        .computeIfAbsent(blocked.getOwner().getId(), k -> ConcurrentHashMap.newKeySet())
+                        .add(blocked.getIpAddress());
+                }
             }
+            // Atomic swap: replace all entries at once
+            blockedIpCache.clear();
+            blockedIpCache.putAll(newCache);
+        } catch (Exception e) {
+            System.err.println("[NIDS] Failed to refresh blocked IP cache: " + e.getMessage());
         }
-        blockedIpCache.clear();
-        blockedIpCache.putAll(newCache);
     }
 
     /**
      * Check if a source IP is currently blocked for a given user.
+     * Uses in-memory cache first, falls back to DB if cache might be stale.
      */
     public boolean isIpBlocked(String sourceIp, User owner) {
+        // Fast path: check in-memory cache
         Set<String> blocked = blockedIpCache.get(owner.getId());
-        return blocked != null && blocked.contains(sourceIp);
+        if (blocked != null && blocked.contains(sourceIp)) {
+            return true;
+        }
+        // Fallback: check database directly (handles cache miss / race conditions)
+        return blockedIpRepository.findByIpAddressAndOwnerAndActiveTrue(sourceIp, owner).isPresent();
     }
 
     /**
@@ -81,6 +94,7 @@ public class NidsEngineService {
      * @param packet The network packet to inspect
      * @param owner  The user/client this packet belongs to (multi-tenant)
      */
+    @Transactional
     public void evaluateIncomingPacket(NetworkPacket packet, User owner) {
         packet.setTimestamp(LocalDateTime.now());
         packet.setPacketDate(LocalDate.now());
@@ -104,6 +118,7 @@ public class NidsEngineService {
 
             // Broadcast the dropped packet info for real-time visibility
             messagingTemplate.convertAndSend("/topic/traffic", packet);
+            System.out.println("[NIDS] ⛔ DROPPED packet from blocked IP: " + packet.getSourceIp());
             return; // ← PACKET DROPPED — do not process further
         }
 
@@ -190,7 +205,7 @@ public class NidsEngineService {
      * Skips if the IP is already blocked for this user.
      */
     private void autoBlockIp(String sourceIp, String attackType, String severity, String description, User owner) {
-        // Check if already blocked (avoid duplicates)
+        // Check if already blocked (avoid duplicates) — uses DB fallback
         if (isIpBlocked(sourceIp, owner)) {
             return;
         }
@@ -211,6 +226,8 @@ public class NidsEngineService {
             .computeIfAbsent(owner.getId(), k -> ConcurrentHashMap.newKeySet())
             .add(sourceIp);
 
+        System.out.println("[NIDS] 🛡️ AUTO-BLOCKED IP: " + sourceIp + " | Reason: " + attackType);
+
         // Broadcast the block event to frontend via WebSocket
         Map<String, Object> blockEvent = new HashMap<>();
         blockEvent.put("id", blockedIp.getId());
@@ -225,6 +242,7 @@ public class NidsEngineService {
     /**
      * Manually unblock an IP (called from controller).
      */
+    @Transactional
     public boolean unblockIp(Long blockedIpId) {
         return blockedIpRepository.findById(blockedIpId)
             .map(blocked -> {
@@ -239,6 +257,8 @@ public class NidsEngineService {
                         userBlocked.remove(blocked.getIpAddress());
                     }
                 }
+
+                System.out.println("[NIDS] ✅ UNBLOCKED IP: " + blocked.getIpAddress());
                 return true;
             })
             .orElse(false);

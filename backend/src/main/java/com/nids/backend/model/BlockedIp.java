@@ -37,7 +37,7 @@ public class BlockedIp {
     private int blockedPacketCount; // Counter for how many packets were dropped since block
 
     @JsonIgnore
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "user_id")
     private User owner;
 
