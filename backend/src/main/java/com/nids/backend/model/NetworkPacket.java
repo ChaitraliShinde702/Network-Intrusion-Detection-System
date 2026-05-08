@@ -1,0 +1,40 @@
+package com.nids.backend.model;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.*;
+import lombok.Data;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+@Entity
+@Data
+@Table(name = "network_packet", indexes = {
+    @Index(name = "idx_packet_date", columnList = "packet_date"),
+    @Index(name = "idx_packet_owner", columnList = "user_id")
+})
+public class NetworkPacket {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    private String sourceIp;
+    private String destinationIp;
+    private int sourcePort;
+    private int destinationPort;
+    private String protocol;
+    private int length;
+
+    // For ML / Alert context later
+    private boolean isAnomaly;
+    private String attackType; // e.g. "Normal", "DDoS", "PortScan"
+
+    private LocalDateTime timestamp;
+
+    @Column(name = "packet_date")
+    private LocalDate packetDate;
+
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id")
+    private User owner;
+}
