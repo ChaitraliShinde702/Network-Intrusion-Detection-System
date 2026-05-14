@@ -15,12 +15,18 @@ const COLORS = {
 };
 
 const Analytics = () => {
+    // Helper to get YYYY-MM-DD in local time, not UTC
+    const getLocalDateString = () => {
+        const today = new Date();
+        return new Date(today.getTime() - (today.getTimezoneOffset() * 60000)).toISOString().split('T')[0];
+    };
+
     const [loading, setLoading] = useState(true);
     const [lastRefreshed, setLastRefreshed] = useState(null);
     const [severityData, setSeverityData] = useState([]);
     const [actorsData, setActorsData] = useState([]);
     const [volumeData, setVolumeData] = useState([]);
-    const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+    const [selectedDate, setSelectedDate] = useState(getLocalDateString());
 
     const fetchAnalytics = async () => {
         setLoading(true);

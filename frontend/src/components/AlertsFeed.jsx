@@ -3,12 +3,18 @@ import axios from 'axios';
 import { Trash2, AlertTriangle, ShieldCheck, ChevronLeft, ChevronRight, Activity } from 'lucide-react';
 
 const AlertsFeed = ({ liveAlerts }) => {
+    // Helper to get YYYY-MM-DD in local time, not UTC
+    const getLocalDateString = () => {
+        const today = new Date();
+        return new Date(today.getTime() - (today.getTimezoneOffset() * 60000)).toISOString().split('T')[0];
+    };
+
     const [alerts, setAlerts] = useState([]);
     const [page, setPage] = useState(0);
     const [totalPages, setTotalPages] = useState(1);
     const [totalElements, setTotalElements] = useState(0);
     const [severityFilter, setSeverityFilter] = useState('ALL');
-    const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+    const [selectedDate, setSelectedDate] = useState(getLocalDateString());
 
     const fetchAlerts = async (pageNumber) => {
         try {
@@ -22,17 +28,12 @@ const AlertsFeed = ({ liveAlerts }) => {
     };
 
     useEffect(() => {
-        setPage(0);
-        fetchAlerts(0);
-    }, [selectedDate]);
-
-    useEffect(() => {
         fetchAlerts(page);
-    }, [page]);
+    }, [page, selectedDate]);
 
     // Simple hack to inject live alerts into page 0
     useEffect(() => {
-        const today = new Date().toISOString().split('T')[0];
+        const today = getLocalDateString();
         if (selectedDate !== today) return; // Block live events if viewing historical tab
 
         if (page === 0 && liveAlerts.length > 0) {
@@ -43,7 +44,7 @@ const AlertsFeed = ({ liveAlerts }) => {
            });
            setTotalElements(prev => prev + 1);
         }
-    }, [liveAlerts]);
+    }, [liveAlerts, page, selectedDate]);
 
     const getSeverityBadge = (severity) => {
         let color = '#3b82f6'; // LOW
@@ -93,7 +94,10 @@ const AlertsFeed = ({ liveAlerts }) => {
                         type="date" 
                         value={selectedDate}
                         max={new Date().toISOString().split('T')[0]}
-                        onChange={(e) => setSelectedDate(e.target.value)}
+                        onChange={(e) => {
+                            setSelectedDate(e.target.value);
+                            setPage(0);
+                        }}
                         style={{ 
                             background: 'rgba(255,255,255,0.05)', 
                             color: '#fff', 

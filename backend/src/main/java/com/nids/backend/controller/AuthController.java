@@ -37,7 +37,7 @@ public class AuthController {
             String jwt = tokenProvider.generateToken(loginRequest.getUsername());
 
             // 900 seconds = 15 minutes
-            response.setHeader("Set-Cookie", "jwt=" + jwt + "; Path=/; Max-Age=900; HttpOnly; SameSite=Strict; Secure");
+            response.setHeader("Set-Cookie", "jwt=" + jwt + "; Path=/; Max-Age=900; HttpOnly; SameSite=Lax");
 
             return ResponseEntity.ok().body("{\"message\": \"User successfully authenticated.\"}");
         } catch (org.springframework.security.core.AuthenticationException e) {
@@ -71,7 +71,7 @@ public class AuthController {
 
     @PostMapping("/logout")
     public ResponseEntity<?> logoutUser(HttpServletResponse response) {
-        response.setHeader("Set-Cookie", "jwt=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict; Secure");
+        response.setHeader("Set-Cookie", "jwt=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
         return ResponseEntity.ok().body("{\"message\": \"User successfully logged out.\"}");
     }
 

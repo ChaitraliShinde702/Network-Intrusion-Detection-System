@@ -88,20 +88,7 @@ function AppLayout() {
           }
         });
 
-        // ═══════════════════════════════════════════════════
-        // TASK 2: Subscribe to IP block events
-        // ═══════════════════════════════════════════════════
-        client.subscribe('/topic/blocked', message => {
-          const blockEvent = JSON.parse(message.body);
-          addNotification({
-            type: 'block',
-            title: `IP ${blockEvent.ipAddress} Auto-Blocked`,
-            description: blockEvent.reason || `Blocked due to ${blockEvent.attackType}`,
-            sourceIp: blockEvent.ipAddress,
-            targetIp: null,
-            timestamp: blockEvent.blockedAt,
-          });
-        });
+        // Block events are handled globally and merged into critical alerts.
 
         client.subscribe('/topic/traffic', message => {
           const newPacket = JSON.parse(message.body);
@@ -130,7 +117,9 @@ function AppLayout() {
       {/* Sidebar */}
       <aside className="sidebar glass-panel" style={{borderRadius: 0, borderTop: 0, borderBottom: 0, borderLeft: 0, display: 'flex', flexDirection: 'column'}}>
         <div>
-          <h1 className="text-gradient">NIDS.AI</h1>
+          <h1 className="text-gradient" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <Shield size={28} color="var(--accent-blue)" /> NIDS.AI
+          </h1>
           <p style={{fontSize: 12, color: 'var(--text-muted)', marginTop: 4}}>Network Intrusion Detection</p>
         </div>
 
