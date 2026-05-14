@@ -6,9 +6,11 @@ import com.nids.backend.model.User;
 import com.nids.backend.repository.AlertRepository;
 import com.nids.backend.repository.NetworkPacketRepository;
 import com.nids.backend.repository.UserRepository;
+import com.nids.backend.repository.BlockedIpRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import org.springframework.data.domain.Page;
@@ -23,6 +25,7 @@ public class NidsController {
 
     private final AlertRepository alertRepository;
     private final NetworkPacketRepository packetRepository;
+    private final BlockedIpRepository blockedIpRepository;
     private final UserRepository userRepository;
 
     /**
@@ -90,5 +93,18 @@ public class NidsController {
             return ResponseEntity.ok(packetRepository.findByPacketDateOrderByTimestampDesc(filterDate, PageRequest.of(page, size)));
         }
         return ResponseEntity.ok(packetRepository.findByOwnerAndPacketDateOrderByTimestampDesc(user, filterDate, PageRequest.of(page, size)));
+    }
+
+    @DeleteMapping("/data")
+    @Transactional
+    public ResponseEntity<?> clearUserData(Authentication auth) {
+        User user = getAuthenticatedUser(auth);
+        if (user == null) return ResponseEntity.status(401).build();
+
+        packetRepository.deleteByOwner(user);
+        alertRepository.deleteByOwner(user);
+        blockedIpRepository.deleteByOwner(user);
+
+        return ResponseEntity.ok(java.util.Map.of("status", "success", "message", "User data cleared."));
     }
 }

@@ -1,6 +1,6 @@
 import React, { useContext, useState, useEffect, useCallback } from 'react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
-import { Activity, ShieldAlert, AlertTriangle, Cpu, Terminal, Copy, Check, Download, Wifi, WifiOff, MonitorDown } from 'lucide-react';
+import { Activity, ShieldAlert, AlertTriangle, Cpu, Terminal, Copy, Check, Download, Wifi, WifiOff, MonitorDown, Trash2 } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
 import axios from 'axios';
 
@@ -59,6 +59,17 @@ const Dashboard = ({ stats, alerts, packets }) => {
 
   const agentStatusDot = agentOnline ? 'var(--accent-green)' : 'var(--accent-red)';
   const agentStatusText = agentOnline ? 'Agent Online' : 'Agent Offline';
+
+  const handleClearData = async () => {
+    if (window.confirm("Are you sure you want to clear all dummy data? This cannot be undone.")) {
+        try {
+            await axios.delete('/api/nids/data');
+            window.location.reload(); // Quick refresh to clear UI state
+        } catch (e) {
+            console.error("Failed to clear data", e);
+        }
+    }
+  };
 
   return (
     <div className="animate-fade-in">
@@ -211,6 +222,13 @@ const Dashboard = ({ stats, alerts, packets }) => {
                 display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontWeight: 500, fontSize: '14px'
             }}>
                 <Terminal size={16} /> Deploy Agent
+            </button>
+            <button onClick={handleClearData} style={{
+                background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)',
+                color: 'var(--accent-red)', padding: '8px 16px', borderRadius: '8px',
+                display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontWeight: 500, fontSize: '14px'
+            }}>
+                <Trash2 size={16} /> Clear Data
             </button>
             {/* Agent Status Indicator */}
             <div className="glass-panel" style={{padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 8, margin: 0}}>

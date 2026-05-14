@@ -18,4 +18,6 @@ public interface NetworkPacketRepository extends JpaRepository<NetworkPacket, Lo
     // Admin god-mode
     List<NetworkPacket> findTop100ByOrderByTimestampDesc();
     Page<NetworkPacket> findByPacketDateOrderByTimestampDesc(LocalDate date, Pageable pageable);
+
+    void deleteByOwner(User owner);
 }

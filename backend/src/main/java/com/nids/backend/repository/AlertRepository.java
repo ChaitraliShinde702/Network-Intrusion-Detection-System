@@ -18,4 +18,6 @@ public interface AlertRepository extends JpaRepository<Alert, Long> {
     // Admin god-mode (backwards compat for analytics)
     List<Alert> findTop50ByOrderByTimestampDesc();
     Page<Alert> findByAlertDateOrderByTimestampDesc(LocalDate date, Pageable pageable);
+
+    void deleteByOwner(User owner);
 }
