@@ -1,9 +1,36 @@
 import argparse
+import json
+import os
+import sys
 import time
 import requests
 import threading
 import random
 import queue
+
+CONFIG_FILENAME = "nids-config.json"
+
+def get_exe_directory():
+    """Get the directory where the executable (or script) is located."""
+    if getattr(sys, 'frozen', False):
+        # Running as compiled .exe (PyInstaller)
+        return os.path.dirname(sys.executable)
+    else:
+        # Running as script
+        return os.path.dirname(os.path.abspath(__file__))
+
+def load_config():
+    """Try to load config from nids-config.json next to the executable."""
+    config_path = os.path.join(get_exe_directory(), CONFIG_FILENAME)
+    if os.path.exists(config_path):
+        try:
+            with open(config_path, 'r') as f:
+                config = json.load(f)
+            print(f"[*] Loaded configuration from {config_path}", flush=True)
+            return config
+        except (json.JSONDecodeError, IOError) as e:
+            print(f"[-] Failed to read config file: {e}", flush=True)
+    return None
 
 class NidsAgent:
     def __init__(self, server_url, api_key, synthetic=False):
@@ -17,17 +44,40 @@ class NidsAgent:
         self.max_batch_size = 50
         self.flush_interval = 1.0 # seconds
         self.last_flush_time = time.time()
+
+        # Heartbeat settings
+        self.heartbeat_interval = 30  # seconds
         
         # Start the sender thread
         self.sender_thread = threading.Thread(target=self._sender_loop)
         self.sender_thread.daemon = True
         self.sender_thread.start()
 
+        # Start the heartbeat thread
+        self.heartbeat_thread = threading.Thread(target=self._heartbeat_loop)
+        self.heartbeat_thread.daemon = True
+        self.heartbeat_thread.start()
+
         print(f"[*] NIDS Agent initialized. Target Server: {self.server_url}", flush=True)
         if self.synthetic:
             print("[*] SYNTHETIC MODE ENABLED. Real packet capture is bypassed.", flush=True)
         else:
             print("[*] Starting packet capture...", flush=True)
+
+    def _heartbeat_loop(self):
+        """Periodically ping the server so the dashboard knows the agent is alive."""
+        headers = {"X-API-Key": self.api_key, "Content-Type": "application/json"}
+        while self.is_running:
+            try:
+                url = f"{self.server_url}/api/agent/heartbeat"
+                response = requests.post(url, headers=headers, timeout=5)
+                if response.status_code == 200:
+                    print("[♥] Heartbeat sent.", flush=True)
+                elif response.status_code == 401:
+                    print("[-] Heartbeat failed: Invalid API key.", flush=True)
+            except requests.exceptions.RequestException:
+                print("[-] Heartbeat failed: Server unreachable.", flush=True)
+            time.sleep(self.heartbeat_interval)
 
     def _packet_callback(self, packet):
         # We need to import scapy here to use its layers if we actually got a packet
@@ -167,11 +217,42 @@ class NidsAgent:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="NIDS.AI Python Network Agent")
-    parser.add_argument("--url", required=True, help="NIDS Backend URL (e.g., http://localhost:8080)")
-    parser.add_argument("--key", required=True, help="Your API Key from the dashboard")
+    parser.add_argument("--url", required=False, help="NIDS Backend URL (e.g., http://localhost:8080)")
+    parser.add_argument("--key", required=False, help="Your API Key from the dashboard")
     parser.add_argument("--synthetic", action="store_true", help="Use synthetic traffic generation")
     
     args = parser.parse_args()
+
+    server_url = args.url
+    api_key = args.key
+    synthetic = args.synthetic
+
+    # If CLI args not provided, try loading from config file
+    if not server_url or not api_key:
+        config = load_config()
+        if config:
+            server_url = server_url or config.get("serverUrl", "")
+            api_key = api_key or config.get("apiKey", "")
+            if "synthetic" in config:
+                synthetic = synthetic or config.get("synthetic", False)
+        
+    # Final validation
+    if not server_url or not api_key:
+        print("=" * 55)
+        print("  NIDS.AI Agent — Configuration Required")
+        print("=" * 55)
+        print()
+        print("  No configuration found. Please either:")
+        print()
+        print("  1. Place a 'nids-config.json' file next to this")
+        print("     executable (download it from your NIDS dashboard)")
+        print()
+        print("  2. Or run with CLI arguments:")
+        print("     nids-agent.exe --url http://server:8080 --key YOUR_KEY")
+        print()
+        print("=" * 55)
+        input("\n  Press Enter to exit...")
+        sys.exit(1)
     
-    agent = NidsAgent(server_url=args.url, api_key=args.key, synthetic=args.synthetic)
+    agent = NidsAgent(server_url=server_url, api_key=api_key, synthetic=synthetic)
     agent.start()

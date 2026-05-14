@@ -14,10 +14,13 @@ backend/.mvn/wrapper/maven-wrapper.jar
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
+frontend/public/downloads/
 
 # ──────────────── Python Agent ────────────────
 agent/venv/
 agent/__pycache__/
+agent/dist/
+agent/build/
 *.pyc
 *.pyo
 *.pyd

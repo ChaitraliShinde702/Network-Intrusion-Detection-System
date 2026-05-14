@@ -87,6 +87,7 @@ public class AuthController {
                 data.put("email", user.getEmail());
                 data.put("organization", user.getOrganization());
                 data.put("apiKey", user.getApiKey());
+                data.put("agentLastSeen", user.getAgentLastSeen());
                 return ResponseEntity.ok(data);
             }
         }
