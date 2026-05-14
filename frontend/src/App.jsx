@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useContext, useCallback, useRef } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom';
-import { Activity, ShieldAlert, Database, Settings, LogOut, PieChart, Users, Shield } from 'lucide-react';
+import { Activity, ShieldAlert, Database, Settings, LogOut, PieChart, Users, Shield, Radar, Palette } from 'lucide-react';
 import { Client } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
 import axios from 'axios';
@@ -23,6 +23,10 @@ let toastIdCounter = 0;
 function AppLayout() {
   const [alerts, setAlerts] = useState([]);
   const [packets, setPackets] = useState([]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', 'hacker-blue');
+  }, []);
   const [stats, setStats] = useState({ totalScanned: 0, criticalAlerts: 0, highAlerts: 0 });
   const [notifications, setNotifications] = useState([]);
   const { logout, user, isAdmin } = useContext(AuthContext);
@@ -58,14 +62,13 @@ function AppLayout() {
     }).catch(console.error);
 
     // 2. Connect to WebSocket
-    const wsBase = import.meta.env.VITE_API_URL || window.location.origin;
     const client = new Client({
-      webSocketFactory: () => new SockJS(`${wsBase}/ws-nids`),
+      webSocketFactory: () => new SockJS('/api/ws'),
       reconnectDelay: 5000,
       onConnect: () => {
         console.log("Connected to WebSocket");
 
-        client.subscribe('/topic/alerts', message => {
+        client.subscribe(`/topic/alerts/${user.username}`, message => {
           const newAlert = JSON.parse(message.body);
           setAlerts(prev => [newAlert, ...prev].slice(0, 50));
 
@@ -90,7 +93,7 @@ function AppLayout() {
 
         // Block events are handled globally and merged into critical alerts.
 
-        client.subscribe('/topic/traffic', message => {
+        client.subscribe(`/topic/traffic/${user.username}`, message => {
           const newPacket = JSON.parse(message.body);
           setPackets(prev => {
             const updated = [...prev, newPacket];
@@ -118,7 +121,7 @@ function AppLayout() {
       <aside className="sidebar glass-panel" style={{borderRadius: 0, borderTop: 0, borderBottom: 0, borderLeft: 0, display: 'flex', flexDirection: 'column'}}>
         <div>
           <h1 className="text-gradient" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Shield size={28} color="var(--accent-blue)" /> NIDS.AI
+            <Radar size={28} color="var(--accent-blue)" /> NIDS.AI
           </h1>
           <p style={{fontSize: 12, color: 'var(--text-muted)', marginTop: 4}}>Network Intrusion Detection</p>
         </div>
@@ -155,7 +158,7 @@ function AppLayout() {
         </nav>
 
         <div style={{ marginTop: 'auto', paddingTop: '20px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '15px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '15px', padding: '0 20px' }}>
                 <div style={{
                     width: '32px', height: '32px', borderRadius: '50%',
                     background: isAdmin ? 'linear-gradient(135deg, var(--accent-blue), var(--accent-purple))' : 'rgba(255,255,255,0.1)',
@@ -170,7 +173,7 @@ function AppLayout() {
                     </div>
                 </div>
             </div>
-            <button onClick={logout} className="nav-link" style={{ width: '100%', border: 'none', background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', color: 'var(--accent-red)' }}>
+            <button onClick={logout} className="nav-link" style={{ width: '100%', border: 'none', background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', color: 'var(--accent-red)', paddingLeft: '20px' }}>
                 <LogOut size={20} style={{ marginRight: '12px' }} /> Logout
             </button>
         </div>

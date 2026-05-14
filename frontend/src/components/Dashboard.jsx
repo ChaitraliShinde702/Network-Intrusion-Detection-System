@@ -259,7 +259,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
         <div className="chart-section glass-panel">
           <h3 style={{marginBottom: 16, color: 'var(--text-muted)'}}>Live Traffic Volume (Bytes)</h3>
           <ResponsiveContainer width="100%" height="90%">
-            <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+            <AreaChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="colorSize" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="var(--accent-blue)" stopOpacity={0.8}/>
@@ -267,7 +267,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
                 </linearGradient>
               </defs>
               <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={12} tickFormatter={(tick) => ''}/>
-              <YAxis stroke="var(--text-muted)" fontSize={12} />
+              <YAxis stroke="var(--text-muted)" fontSize={12} width={50} tickFormatter={(val) => val >= 1000 ? `${(val/1000).toFixed(0)}k` : val} />
               <Tooltip 
                 contentStyle={{background: 'var(--bg-dark)', border: '1px solid var(--glass-border)', borderRadius: 8}}
                 itemStyle={{color: 'var(--accent-blue)'}}

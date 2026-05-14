@@ -117,7 +117,7 @@ public class NidsEngineService {
             packetRepository.save(packet);
 
             // Broadcast the dropped packet info for real-time visibility
-            messagingTemplate.convertAndSend("/topic/traffic", packet);
+            messagingTemplate.convertAndSend("/topic/traffic/" + owner.getUsername(), packet);
             System.out.println("[NIDS] ⛔ DROPPED packet from blocked IP: " + packet.getSourceIp());
             return; // ← PACKET DROPPED — do not process further
         }
@@ -186,7 +186,7 @@ public class NidsEngineService {
             alertRepository.save(alert);
 
             // Broadcast the alert to connected frontend clients via WebSocket
-            messagingTemplate.convertAndSend("/topic/alerts", alert);
+            messagingTemplate.convertAndSend("/topic/alerts/" + owner.getUsername(), alert);
 
             // ═══════════════════════════════════════════════════════════
             // AUTO-BLOCK: Automatically block source IP on CRITICAL alerts
@@ -197,7 +197,7 @@ public class NidsEngineService {
         }
 
         // Broadcast the live packet for the traffic graph
-        messagingTemplate.convertAndSend("/topic/traffic", packet);
+        messagingTemplate.convertAndSend("/topic/traffic/" + owner.getUsername(), packet);
     }
 
     /**

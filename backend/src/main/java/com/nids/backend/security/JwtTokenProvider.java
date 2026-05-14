@@ -9,8 +9,9 @@ import java.util.Date;
 
 @Component
 public class JwtTokenProvider {
-    private final SecretKey jwtSecretKey = Keys.secretKeyFor(SignatureAlgorithm.HS512);
-    private final long jwtExpirationMs = 900000; // 15 minutes
+    private final String SECRET = "NidsSecretKeyForJwtTokensNidsSecretKeyForJwtTokensNidsSecretKeyForJwtTokens123!";
+    private final SecretKey jwtSecretKey = Keys.hmacShaKeyFor(SECRET.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    private final long jwtExpirationMs = 86400000; // 24 hours
 
     public String generateToken(String username) {
         Date now = new Date();

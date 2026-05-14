@@ -15,10 +15,9 @@ const COLORS = {
 };
 
 const Analytics = () => {
-    // Helper to get YYYY-MM-DD in local time, not UTC
+    // Helper to get YYYY-MM-DD matching the backend UTC timezone
     const getLocalDateString = () => {
-        const today = new Date();
-        return new Date(today.getTime() - (today.getTimezoneOffset() * 60000)).toISOString().split('T')[0];
+        return new Date().toISOString().split('T')[0];
     };
 
     const [loading, setLoading] = useState(true);
