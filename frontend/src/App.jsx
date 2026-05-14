@@ -58,8 +58,9 @@ function AppLayout() {
     }).catch(console.error);
 
     // 2. Connect to WebSocket
+    const wsBase = import.meta.env.VITE_API_URL || window.location.origin;
     const client = new Client({
-      webSocketFactory: () => new SockJS('http://localhost:8080/ws-nids'),
+      webSocketFactory: () => new SockJS(`${wsBase}/ws-nids`),
       reconnectDelay: 5000,
       onConnect: () => {
         console.log("Connected to WebSocket");

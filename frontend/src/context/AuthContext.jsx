@@ -3,7 +3,7 @@ import axios from 'axios';
 
 // Set global axios defaults for cross-origin requests
 axios.defaults.withCredentials = true;
-axios.defaults.baseURL = 'http://localhost:8080';
+axios.defaults.baseURL = import.meta.env.VITE_API_URL || '';
 
 export const AuthContext = createContext();
 
