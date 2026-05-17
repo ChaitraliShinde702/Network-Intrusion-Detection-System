@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
 import { 
     PieChart as RechartsPie, Pie, Cell, Tooltip as PieTooltip, Legend, 
@@ -14,11 +14,17 @@ const COLORS = {
     LOW: '#3b82f6'       
 };
 
-const Analytics = () => {
-    // Helper to get YYYY-MM-DD matching the backend UTC timezone
-    const getLocalDateString = () => {
-        return new Date().toISOString().split('T')[0];
-    };
+// Local YYYY-MM-DD — backend stores alert_date in container TZ (Asia/Kolkata).
+// Do NOT use toISOString() — that returns UTC and skews off-by-one near midnight.
+const getLocalDateString = () => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+};
+
+const Analytics = ({ liveAlerts }) => {
 
     const [loading, setLoading] = useState(true);
     const [lastRefreshed, setLastRefreshed] = useState(null);
@@ -27,7 +33,9 @@ const Analytics = () => {
     const [volumeData, setVolumeData] = useState([]);
     const [selectedDate, setSelectedDate] = useState(getLocalDateString());
 
-    const fetchAnalytics = async () => {
+    const debounceRef = useRef(null);
+
+    const fetchAnalytics = useCallback(async () => {
         setLoading(true);
         try {
             // Fetch top 500 alerts for deep-dive analysis
@@ -86,11 +94,22 @@ const Analytics = () => {
         } finally {
             setLoading(false);
         }
-    };
-
-    useEffect(() => {
-        fetchAnalytics();
     }, [selectedDate]);
+
+    // Re-fetch on date change AND whenever a new alert arrives via the App-level
+    // WebSocket stream (liveAlerts is updated push-style). Debounced so a burst
+    // of N alerts only triggers one refetch.
+    useEffect(() => {
+        if (debounceRef.current) clearTimeout(debounceRef.current);
+        debounceRef.current = setTimeout(fetchAnalytics, 500);
+        return () => clearTimeout(debounceRef.current);
+    }, [selectedDate, liveAlerts, fetchAnalytics]);
+
+    // Safety-net polling for when WebSocket is briefly disconnected.
+    useEffect(() => {
+        const id = setInterval(fetchAnalytics, 30000);
+        return () => clearInterval(id);
+    }, [fetchAnalytics]);
 
     const CustomTooltip = ({ active, payload, label }) => {
         if (active && payload && payload.length) {
@@ -122,7 +141,7 @@ const Analytics = () => {
                     <input 
                         type="date" 
                         value={selectedDate}
-                        max={new Date().toISOString().split('T')[0]}
+                        max={getLocalDateString()}
                         onChange={(e) => setSelectedDate(e.target.value)}
                         style={{ 
                             background: 'rgba(255,255,255,0.05)', 

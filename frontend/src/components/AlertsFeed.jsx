@@ -1,21 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
 import { Trash2, AlertTriangle, ShieldCheck, ChevronLeft, ChevronRight, Activity } from 'lucide-react';
 
-const AlertsFeed = ({ liveAlerts }) => {
-    // Helper to get YYYY-MM-DD matching the backend UTC timezone
-    const getLocalDateString = () => {
-        return new Date().toISOString().split('T')[0];
-    };
+// Local YYYY-MM-DD — backend stores alert_date in container TZ (Asia/Kolkata).
+// Do NOT use toISOString() — that returns UTC and skews off-by-one near midnight.
+const getLocalDateString = () => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+};
 
+const AlertsFeed = ({ liveAlerts }) => {
     const [alerts, setAlerts] = useState([]);
     const [page, setPage] = useState(0);
     const [totalPages, setTotalPages] = useState(1);
     const [totalElements, setTotalElements] = useState(0);
     const [severityFilter, setSeverityFilter] = useState('ALL');
     const [selectedDate, setSelectedDate] = useState(getLocalDateString());
+    const debounceRef = useRef(null);
 
-    const fetchAlerts = async (pageNumber) => {
+    const fetchAlerts = useCallback(async (pageNumber) => {
         try {
             const res = await axios.get(`/api/nids/alerts/page?date=${selectedDate}&page=${pageNumber}&size=10`);
             setAlerts(res.data.content);
@@ -24,26 +30,29 @@ const AlertsFeed = ({ liveAlerts }) => {
         } catch (error) {
             console.error('Failed to fetch alerts:', error);
         }
-    };
+    }, [selectedDate]);
 
+    // Re-fetch on date/page change.
     useEffect(() => {
         fetchAlerts(page);
-    }, [page, selectedDate]);
+    }, [page, selectedDate, fetchAlerts]);
 
-    // Simple hack to inject live alerts into page 0
+    // Push refresh — debounced refetch of the current page whenever new alerts
+    // arrive via the App-level WebSocket stream. Only effective while viewing
+    // page 0 of today; older pages / past dates stay static (no live churn).
     useEffect(() => {
-        const today = getLocalDateString();
-        if (selectedDate !== today) return; // Block live events if viewing historical tab
+        if (selectedDate !== getLocalDateString() || page !== 0) return;
+        if (!liveAlerts || liveAlerts.length === 0) return;
+        if (debounceRef.current) clearTimeout(debounceRef.current);
+        debounceRef.current = setTimeout(() => fetchAlerts(0), 500);
+        return () => clearTimeout(debounceRef.current);
+    }, [liveAlerts, page, selectedDate, fetchAlerts]);
 
-        if (page === 0 && liveAlerts.length > 0) {
-           const latestAlert = liveAlerts[0];
-           setAlerts(prev => {
-                if(prev.find(a => a.id === latestAlert.id)) return prev;
-                return [latestAlert, ...prev].slice(0, 10);
-           });
-           setTotalElements(prev => prev + 1);
-        }
-    }, [liveAlerts, page, selectedDate]);
+    // Safety-net polling — covers brief WebSocket outages.
+    useEffect(() => {
+        const id = setInterval(() => fetchAlerts(page), 30000);
+        return () => clearInterval(id);
+    }, [page, fetchAlerts]);
 
     const getSeverityBadge = (severity) => {
         let color = '#3b82f6'; // LOW
@@ -92,7 +101,7 @@ const AlertsFeed = ({ liveAlerts }) => {
                     <input 
                         type="date" 
                         value={selectedDate}
-                        max={new Date().toISOString().split('T')[0]}
+                        max={getLocalDateString()}
                         onChange={(e) => {
                             setSelectedDate(e.target.value);
                             setPage(0);

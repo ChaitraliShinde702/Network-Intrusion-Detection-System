@@ -1,6 +1,10 @@
 import argparse
 import json
 import os
+import platform
+import secrets
+import socket
+import string
 import sys
 import time
 import requests
@@ -19,18 +23,129 @@ def get_exe_directory():
         # Running as script
         return os.path.dirname(os.path.abspath(__file__))
 
+def candidate_config_paths():
+    """Ordered list of locations to look for nids-config.json."""
+    paths = []
+    env = os.environ.get("NIDS_CONFIG")
+    if env:
+        paths.append(env)
+    paths.append(os.path.join(get_exe_directory(), CONFIG_FILENAME))
+    if sys.platform == "win32":
+        program_data = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
+        paths.append(os.path.join(program_data, "NIDS Agent", CONFIG_FILENAME))
+    else:
+        paths.append(f"/etc/nids/{CONFIG_FILENAME}")
+        paths.append(f"/usr/local/etc/nids/{CONFIG_FILENAME}")
+    return paths
+
+
 def load_config():
-    """Try to load config from nids-config.json next to the executable."""
-    config_path = os.path.join(get_exe_directory(), CONFIG_FILENAME)
-    if os.path.exists(config_path):
+    """Try to load config from any of the candidate locations."""
+    for config_path in candidate_config_paths():
+        if not os.path.exists(config_path):
+            continue
         try:
             with open(config_path, 'r') as f:
                 config = json.load(f)
             print(f"[*] Loaded configuration from {config_path}", flush=True)
             return config
         except (json.JSONDecodeError, IOError) as e:
-            print(f"[-] Failed to read config file: {e}", flush=True)
+            print(f"[-] Failed to read config file at {config_path}: {e}", flush=True)
     return None
+
+
+def default_config_write_path():
+    """Best location to write a newly-paired config."""
+    if sys.platform == "win32":
+        program_data = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
+        return os.path.join(program_data, "NIDS Agent", CONFIG_FILENAME)
+    if sys.platform == "darwin":
+        return f"/usr/local/etc/nids/{CONFIG_FILENAME}"
+    return f"/etc/nids/{CONFIG_FILENAME}"
+
+
+# Letters that are unambiguous when read aloud / off a screen (no 0/O, 1/I/L).
+_PAIR_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+
+def pair_with_server(server_url, poll_interval=3.0, ttl_seconds=600):
+    """Run interactive device pairing.
+
+    Prints a short code the user types into the dashboard. Polls the server
+    until the user claims the code or the TTL expires; returns the resulting
+    {serverUrl, apiKey} dict (or None on timeout / cancel).
+    """
+    server_url = server_url.rstrip('/')
+    code = ''.join(secrets.choice(_PAIR_ALPHABET) for _ in range(8))
+    device_secret = secrets.token_hex(32)
+    hostname = socket.gethostname()
+    os_name = f"{platform.system()} {platform.release()}"
+
+    init_url = f"{server_url}/api/agent/pair/init"
+    poll_url = f"{server_url}/api/agent/pair/poll"
+    try:
+        r = requests.post(init_url, json={
+            "code": code,
+            "deviceSecret": device_secret,
+            "hostname": hostname,
+            "os": os_name,
+        }, timeout=10)
+        if r.status_code != 200:
+            print(f"[-] Pair init failed: HTTP {r.status_code} — {r.text}", flush=True)
+            return None
+    except requests.exceptions.RequestException as e:
+        print(f"[-] Could not reach server at {server_url}: {e}", flush=True)
+        return None
+
+    print("=" * 56, flush=True)
+    print("  NIDS Agent — Pair this device", flush=True)
+    print("=" * 56, flush=True)
+    print(f"  1. Open  {server_url}  and log in.", flush=True)
+    print(f"  2. Go to Deploy Agent → Pair Device.", flush=True)
+    print(f"  3. Enter this code (case-insensitive):", flush=True)
+    print("", flush=True)
+    print(f"      *****  {code}  *****", flush=True)
+    print("", flush=True)
+    print(f"  Waiting up to {ttl_seconds // 60} minutes for pairing...", flush=True)
+    print("=" * 56, flush=True)
+
+    deadline = time.time() + ttl_seconds
+    while time.time() < deadline:
+        try:
+            r = requests.get(poll_url, params={"code": code, "secret": device_secret}, timeout=5)
+            if r.status_code == 200:
+                data = r.json()
+                if data.get("status") == "claimed":
+                    return {
+                        "serverUrl": server_url,
+                        "apiKey": data["apiKey"],
+                        "username": data.get("username"),
+                    }
+            elif r.status_code == 404:
+                print("[-] Pairing record expired on the server.", flush=True)
+                return None
+        except requests.exceptions.RequestException:
+            pass  # transient — keep polling
+        time.sleep(poll_interval)
+
+    print("[-] Pairing timed out.", flush=True)
+    return None
+
+
+def write_config(path, config):
+    """Write the config file to disk, creating parent directories. Returns True on success."""
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(config, f, indent=2)
+        try:
+            os.chmod(path, 0o600)
+        except (OSError, AttributeError):
+            pass  # Windows / read-only filesystem — best-effort
+        return True
+    except (OSError, PermissionError) as e:
+        print(f"[-] Could not write config to {path}: {e}", flush=True)
+        return False
 
 # Standard Ethernet MTU (1500 payload + 14 header + 4 VLAN). Modern NICs use
 # TSO/GRO and hand libpcap "virtual" packets of 60–80KB that are actually
@@ -240,6 +355,8 @@ if __name__ == "__main__":
     parser.add_argument("--synthetic", action="store_true", help="Use synthetic traffic generation")
     parser.add_argument("--iface", required=False, help="Network interface to sniff on (e.g. en0, eth0, Ethernet). Default: scapy auto-detect.")
     parser.add_argument("--list-interfaces", action="store_true", help="List available capture interfaces and exit.")
+    parser.add_argument("--register", action="store_true",
+                        help="Pair this device with a NIDS account via the dashboard. Requires --url.")
 
     args = parser.parse_args()
 
@@ -257,6 +374,29 @@ if __name__ == "__main__":
     api_key = args.key
     synthetic = args.synthetic
     iface = args.iface
+
+    if args.register:
+        if not server_url:
+            print("[-] --register requires --url <dashboard URL>", file=sys.stderr)
+            sys.exit(2)
+        result = pair_with_server(server_url)
+        if not result:
+            sys.exit(1)
+        cfg = {"serverUrl": result["serverUrl"], "apiKey": result["apiKey"]}
+        if iface:
+            cfg["iface"] = iface
+        target = default_config_write_path()
+        if write_config(target, cfg):
+            print(f"[+] Paired as user '{result.get('username')}'. Config saved to {target}", flush=True)
+        else:
+            # Fallback to executable directory
+            target = os.path.join(get_exe_directory(), CONFIG_FILENAME)
+            if write_config(target, cfg):
+                print(f"[+] Paired as user '{result.get('username')}'. Config saved to {target}", flush=True)
+            else:
+                print("[-] Pairing succeeded but config could not be saved.", flush=True)
+                sys.exit(3)
+        sys.exit(0)
 
     # If CLI args not provided, try loading from config file
     if not server_url or not api_key or not iface:

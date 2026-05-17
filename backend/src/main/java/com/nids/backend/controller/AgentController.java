@@ -3,7 +3,9 @@ package com.nids.backend.controller;
 import com.nids.backend.model.NetworkPacket;
 import com.nids.backend.model.User;
 import com.nids.backend.repository.UserRepository;
+import com.nids.backend.service.AgentPairingService;
 import com.nids.backend.service.NidsEngineService;
+import org.springframework.security.core.Authentication;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
@@ -28,6 +30,7 @@ public class AgentController {
 
     private final UserRepository userRepository;
     private final NidsEngineService nidsEngineService;
+    private final AgentPairingService pairingService;
 
     @Value("${nids.agent.binaries.dir:/opt/nids/agents}")
     private String binariesDir;
@@ -143,5 +146,73 @@ public class AgentController {
             "online", online,
             "lastSeen", user.getAgentLastSeen() != null ? user.getAgentLastSeen().toString() : "never"
         ));
+    }
+
+    // ───────────── Device pairing (auto-config) ─────────────
+    //
+    // Flow:
+    //   1. Agent generates a short user-facing code + a device secret, calls /pair/init.
+    //   2. Agent shows the code to the user and polls /pair/poll?code&secret.
+    //   3. User logs into the dashboard and POSTs /pair/claim with the code.
+    //   4. Next poll from the agent returns the user's API key, agent saves it locally.
+    //
+    // The device secret is shared between agent and server only — never sent to
+    // the dashboard — so a third party who sees the user-facing code over the
+    // user's shoulder cannot steal the API key.
+
+    @PostMapping("/pair/init")
+    public ResponseEntity<?> pairInit(@RequestBody Map<String, String> body) {
+        String code = body.get("code");
+        String secret = body.get("deviceSecret");
+        if (code == null || code.isBlank() || secret == null || secret.isBlank()) {
+            return ResponseEntity.badRequest().body("code and deviceSecret are required");
+        }
+        pairingService.init(code.toUpperCase(), secret,
+                body.getOrDefault("hostname", "unknown"),
+                body.getOrDefault("os", "unknown"));
+        return ResponseEntity.ok(Map.of("status", "pending"));
+    }
+
+    @GetMapping("/pair/poll")
+    public ResponseEntity<?> pairPoll(@RequestParam String code, @RequestParam String secret) {
+        return pairingService.get(code.toUpperCase())
+            .map(p -> {
+                if (!p.deviceSecret.equals(secret)) {
+                    return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body((Object) "secret mismatch");
+                }
+                if (p.apiKey == null) {
+                    return ResponseEntity.ok((Object) Map.of("status", "pending"));
+                }
+                // One-shot: remove the entry once the agent picks it up.
+                String key = p.apiKey;
+                String username = p.username;
+                pairingService.remove(code.toUpperCase());
+                return ResponseEntity.ok((Object) Map.of(
+                    "status", "claimed",
+                    "apiKey", key,
+                    "username", username
+                ));
+            })
+            .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body((Object) "no such code"));
+    }
+
+    @PostMapping("/pair/claim")
+    public ResponseEntity<?> pairClaim(@RequestBody Map<String, String> body, Authentication auth) {
+        if (auth == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        String code = body.get("code");
+        if (code == null || code.isBlank()) {
+            return ResponseEntity.badRequest().body("code is required");
+        }
+        Optional<User> userOpt = userRepository.findByUsername(auth.getName());
+        if (userOpt.isEmpty()) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        User user = userOpt.get();
+
+        return pairingService.claim(code.toUpperCase(), user.getApiKey(), user.getUsername())
+            .map(p -> ResponseEntity.ok(Map.of(
+                "status", "claimed",
+                "hostname", p.hostname,
+                "os", p.os
+            )))
+            .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Invalid or expired code")));
     }
 }

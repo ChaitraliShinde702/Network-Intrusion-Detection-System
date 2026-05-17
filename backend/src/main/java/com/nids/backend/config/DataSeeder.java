@@ -37,32 +37,38 @@ public class DataSeeder implements CommandLineRunner {
 
         DetectionRule sshRule = new DetectionRule();
         sshRule.setName("SSH Brute Force Attempt");
-        sshRule.setDescription("Unusual payload size on SSH port detected.");
+        sshRule.setDescription("Unusually large payload on SSH port — possible credential stuffing.");
         sshRule.setProtocol(null);
         sshRule.setPort(22);
-        sshRule.setMinLength(500);
+        // Tightened: normal SSH session traffic peaks around ~1300 bytes during
+        // interactive use. Only flag near-MTU packets and downgrade to MEDIUM
+        // since a single packet is not conclusive proof of brute force.
+        sshRule.setMinLength(1400);
         sshRule.setMaxLength(1500);
-        sshRule.setSeverity("HIGH");
+        sshRule.setSeverity("MEDIUM");
         sshRule.setEnabled(true);
         ruleRepository.save(sshRule);
 
         DetectionRule exfilRule = new DetectionRule();
         exfilRule.setName("Data Exfiltration / Oversized Packet");
-        exfilRule.setDescription("Packet size exceeds normal MTU limits dramatically.");
+        exfilRule.setDescription("Per-packet size check — disabled by default. Modern NICs use TSO/GRO, so a single >65KB capture is almost always offload coalescing, not exfiltration. Real exfil detection should be volume/destination-based (stateful).");
         exfilRule.setProtocol(null);
         exfilRule.setPort(null);
-        exfilRule.setMinLength(65000);
+        exfilRule.setMinLength(100000);
         exfilRule.setMaxLength(null);
         exfilRule.setSeverity("CRITICAL");
-        exfilRule.setEnabled(true);
+        exfilRule.setEnabled(false);
         ruleRepository.save(exfilRule);
 
         DetectionRule icmpRule = new DetectionRule();
         icmpRule.setName("ICMP Flood / Ping of Death");
-        icmpRule.setDescription("Abnormally large ICMP packet detected.");
+        icmpRule.setDescription("Abnormally large ICMP packet detected (above standard MTU).");
         icmpRule.setProtocol("ICMP");
         icmpRule.setPort(null);
-        icmpRule.setMinLength(1000);
+        // 1000 was too low — normal ping with payload hits ~1500. The classic
+        // Ping-of-Death exploit used packets > MTU, so a 1500B floor catches
+        // crafted oversized ICMP while ignoring everyday traffic.
+        icmpRule.setMinLength(1500);
         icmpRule.setMaxLength(null);
         icmpRule.setSeverity("MEDIUM");
         icmpRule.setEnabled(true);

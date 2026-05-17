@@ -191,7 +191,7 @@ function AppLayout() {
         <Routes>
           <Route path="/dashboard" element={<Dashboard stats={stats} alerts={alerts} packets={packets} />} />
           <Route path="/alerts" element={<AlertsFeed liveAlerts={alerts} />} />
-          <Route path="/analytics" element={<Analytics />} />
+          <Route path="/analytics" element={<Analytics liveAlerts={alerts} />} />
           <Route path="/engine" element={<EngineLogs livePackets={packets} />} />
           <Route path="/prevention" element={<BlockedIPs />} />
 

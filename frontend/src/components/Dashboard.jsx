@@ -45,6 +45,30 @@ const Dashboard = ({ stats, alerts, packets }) => {
   const [agentOnline, setAgentOnline] = useState(false);
   const [agentLastSeen, setAgentLastSeen] = useState(null);
   const [selectedOs, setSelectedOs] = useState(detectOS());
+  const [pairCode, setPairCode] = useState('');
+  const [pairStatus, setPairStatus] = useState(null); // { type: 'ok' | 'err', message: string }
+  const [pairing, setPairing] = useState(false);
+
+  const submitPairCode = async (e) => {
+    e?.preventDefault?.();
+    const code = pairCode.trim().toUpperCase();
+    if (!code) return;
+    setPairing(true);
+    setPairStatus(null);
+    try {
+      const res = await axios.post('/api/agent/pair/claim', { code });
+      setPairStatus({
+        type: 'ok',
+        message: `Paired ${res.data.hostname || 'device'} (${res.data.os || 'unknown OS'}). The agent will start automatically.`
+      });
+      setPairCode('');
+    } catch (err) {
+      const msg = err.response?.data?.error || err.response?.statusText || 'Invalid or expired code.';
+      setPairStatus({ type: 'err', message: msg });
+    } finally {
+      setPairing(false);
+    }
+  };
 
   // ─── Poll agent status every 15 seconds ───
   const checkAgentStatus = useCallback(() => {
@@ -180,6 +204,55 @@ const Dashboard = ({ stats, alerts, packets }) => {
               }}>
                 <Download size={16} /> Download {OS_INFO[selectedOs].filename}
               </a>
+            </div>
+
+            {/* Step 1b: Pair Device (auto-config alternative to manual config download) */}
+            <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '10px', marginBottom: '16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+                <span style={{
+                  background: 'linear-gradient(135deg, var(--accent-blue), var(--accent-purple))',
+                  width: '24px', height: '24px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontWeight: 700, fontSize: '12px', color: '#fff', flexShrink: 0
+                }}>1b</span>
+                <h4 style={{ fontSize: '14px', margin: 0 }}>Pair the device (recommended — no API key copy-paste)</h4>
+              </div>
+              <p style={{ color: 'var(--text-muted)', fontSize: '13px', marginBottom: '12px', lineHeight: 1.5 }}>
+                On the target machine, run <code style={{ color: 'var(--accent-blue)' }}>
+                  {OS_INFO[selectedOs].filename} --register --url {window.location.origin}
+                </code>. The agent prints an 8-character code — enter it here and the agent will pull its API key and start automatically.
+              </p>
+              <form onSubmit={submitPairCode} style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                <input
+                  value={pairCode}
+                  onChange={(e) => setPairCode(e.target.value.toUpperCase())}
+                  placeholder="PAIRING CODE"
+                  maxLength={8}
+                  spellCheck={false}
+                  style={{
+                    flex: 1, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
+                    color: '#fff', padding: '10px 14px', borderRadius: '8px',
+                    fontFamily: 'monospace', fontSize: '16px', letterSpacing: '0.15em', textAlign: 'center'
+                  }}
+                />
+                <button type="submit" disabled={pairing || pairCode.trim().length < 4} style={{
+                  background: 'linear-gradient(135deg, var(--accent-blue), var(--accent-purple))',
+                  border: 'none', color: '#fff', padding: '10px 20px', borderRadius: '8px',
+                  cursor: pairing ? 'not-allowed' : 'pointer', fontWeight: 600, fontSize: '14px',
+                  opacity: pairing || pairCode.trim().length < 4 ? 0.5 : 1
+                }}>
+                  {pairing ? 'Pairing…' : 'Pair'}
+                </button>
+              </form>
+              {pairStatus && (
+                <div style={{
+                  marginTop: '10px', padding: '8px 12px', borderRadius: '6px', fontSize: '13px',
+                  background: pairStatus.type === 'ok' ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
+                  color: pairStatus.type === 'ok' ? '#10b981' : '#ef4444',
+                  border: `1px solid ${pairStatus.type === 'ok' ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`
+                }}>
+                  {pairStatus.message}
+                </div>
+              )}
             </div>
 
             {/* Step 2: Download Config */}
@@ -337,7 +410,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
                   <stop offset="95%" stopColor="var(--accent-blue)" stopOpacity={0}/>
                 </linearGradient>
               </defs>
-              <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={12} tickFormatter={(tick) => ''}/>
+              <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={11} minTickGap={40} tickMargin={6} />
               <YAxis stroke="var(--text-muted)" fontSize={12} width={50} tickFormatter={(val) => val >= 1000 ? `${(val/1000).toFixed(0)}k` : val} />
               <Tooltip 
                 contentStyle={{background: 'var(--bg-dark)', border: '1px solid var(--glass-border)', borderRadius: 8}}
