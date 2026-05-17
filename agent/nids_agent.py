@@ -1,8 +1,10 @@
 import argparse
+import hashlib
 import json
 import os
 import platform
 import secrets
+import shutil
 import socket
 import string
 import sys
@@ -132,6 +134,113 @@ def pair_with_server(server_url, poll_interval=3.0, ttl_seconds=600):
     return None
 
 
+def current_os_query_param():
+    """Map sys.platform to the value the backend's ?os= param accepts."""
+    if sys.platform == "win32":
+        return "windows"
+    if sys.platform == "darwin":
+        return "macos"
+    return "linux"
+
+
+def own_binary_path():
+    """Absolute path to the running executable (PyInstaller frozen) or script."""
+    if getattr(sys, "frozen", False):
+        return os.path.abspath(sys.executable)
+    return os.path.abspath(__file__)
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+def check_for_update(server_url):
+    """Return the server's version manifest dict, or None on error."""
+    try:
+        r = requests.get(
+            f"{server_url.rstrip('/')}/api/agent/version",
+            params={"os": current_os_query_param()},
+            timeout=8,
+        )
+        if r.status_code == 200:
+            return r.json()
+    except requests.exceptions.RequestException:
+        return None
+    return None
+
+
+def apply_update(server_url, manifest):
+    """Download the new binary next to the current one and stage it for swap.
+
+    Returns the path to the staged file on success, None on failure.
+    Actual swap-and-restart is OS-specific:
+      - Linux/macOS: rename, then os.execv into the new binary (in-place).
+      - Windows: leave the .new file in place; the user / service manager
+        restarts the agent and a tiny bootstrap renames it on next launch.
+    """
+    self_path = own_binary_path()
+    download_url = manifest.get("downloadUrl")
+    if not download_url:
+        return None
+    target = self_path + ".new"
+    try:
+        with requests.get(server_url.rstrip("/") + download_url, stream=True, timeout=60) as r:
+            r.raise_for_status()
+            with open(target, "wb") as f:
+                shutil.copyfileobj(r.raw, f)
+    except (requests.exceptions.RequestException, OSError) as e:
+        print(f"[-] Update download failed: {e}", flush=True)
+        return None
+
+    # Verify the download matches the advertised hash.
+    expected = manifest.get("sha256")
+    actual = sha256_file(target)
+    if expected and actual and expected != actual:
+        print(f"[-] Update hash mismatch (expected {expected[:12]}…, got {actual[:12]}…)", flush=True)
+        try:
+            os.remove(target)
+        except OSError:
+            pass
+        return None
+
+    try:
+        os.chmod(target, 0o755)
+    except (OSError, AttributeError):
+        pass
+    return target
+
+
+def swap_and_restart(staged_path):
+    """Replace the running binary with staged_path and re-exec.
+
+    On Windows the running .exe is locked; we leave .new beside the original and
+    rely on the service manager / wrapper to do the swap.
+    """
+    if not getattr(sys, "frozen", False):
+        # Don't try to swap a script in dev — just announce.
+        print(f"[*] New binary downloaded to {staged_path} (dev mode, no swap).", flush=True)
+        return False
+    self_path = own_binary_path()
+    if sys.platform == "win32":
+        print(f"[*] New binary staged at {staged_path}. Stop the NIDS Agent task; "
+              f"the wrapper will replace the .exe on next start.", flush=True)
+        return False
+    try:
+        os.replace(staged_path, self_path)
+        print(f"[*] Restarting into updated binary at {self_path}", flush=True)
+        os.execv(self_path, [self_path] + sys.argv[1:])
+    except OSError as e:
+        print(f"[-] Swap failed: {e}", flush=True)
+        return False
+
+
 def write_config(path, config):
     """Write the config file to disk, creating parent directories. Returns True on success."""
     try:
@@ -170,7 +279,11 @@ class NidsAgent:
 
         # Heartbeat settings
         self.heartbeat_interval = 30  # seconds
-        
+
+        # Update check settings (6 hours; first check 60s after launch).
+        self.update_check_interval = 6 * 60 * 60
+        self.update_check_initial_delay = 60
+
         # Start the sender thread
         self.sender_thread = threading.Thread(target=self._sender_loop)
         self.sender_thread.daemon = True
@@ -181,12 +294,36 @@ class NidsAgent:
         self.heartbeat_thread.daemon = True
         self.heartbeat_thread.start()
 
+        # Start the update-checker thread (only when running as a frozen binary —
+        # in dev mode self-update is meaningless).
+        if getattr(sys, "frozen", False):
+            self.update_thread = threading.Thread(target=self._update_loop)
+            self.update_thread.daemon = True
+            self.update_thread.start()
+
         print(f"[*] NIDS Agent initialized. Target Server: {self.server_url}", flush=True)
         if self.synthetic:
             print("[*] SYNTHETIC MODE ENABLED. Real packet capture is bypassed.", flush=True)
         else:
             iface_label = self.iface if self.iface else "auto-detect"
             print(f"[*] Starting packet capture on interface: {iface_label}", flush=True)
+
+    def _update_loop(self):
+        """Periodically check the server's binary hash; download + restart on mismatch."""
+        time.sleep(self.update_check_initial_delay)
+        while self.is_running:
+            manifest = check_for_update(self.server_url)
+            if manifest:
+                local = sha256_file(own_binary_path())
+                remote = manifest.get("sha256")
+                if local and remote and local != remote:
+                    print(f"[↑] New agent version available "
+                          f"({remote[:12]}… vs local {local[:12]}…). Downloading…",
+                          flush=True)
+                    staged = apply_update(self.server_url, manifest)
+                    if staged:
+                        swap_and_restart(staged)  # exits via execv on Linux/Mac
+            time.sleep(self.update_check_interval)
 
     def _heartbeat_loop(self):
         """Periodically ping the server so the dashboard knows the agent is alive."""
@@ -205,40 +342,70 @@ class NidsAgent:
 
     def _packet_callback(self, packet):
         # We need to import scapy here to use its layers if we actually got a packet
-        from scapy.all import IP, TCP, UDP, ICMP
-        
+        from scapy.all import IP, TCP, UDP, ICMP, Raw
+
         if not IP in packet:
             return
 
-        # Extract features. Clamp length to wire-MTU — see WIRE_MAX_LENGTH note.
-        src_ip = packet[IP].src
-        dst_ip = packet[IP].dst
+        ip_layer = packet[IP]
+        # Clamp length to wire-MTU — see WIRE_MAX_LENGTH note.
         length = min(len(packet), WIRE_MAX_LENGTH)
+        ttl = int(ip_layer.ttl) if hasattr(ip_layer, "ttl") else None
+
         protocol = "OTHER"
         src_port = 0
         dst_port = 0
+        tcp_flags = None
+        payload_length = None
 
         if TCP in packet:
             protocol = "TCP"
-            src_port = packet[TCP].sport
-            dst_port = packet[TCP].dport
+            tcp = packet[TCP]
+            src_port = tcp.sport
+            dst_port = tcp.dport
+            tcp_flags = self._format_tcp_flags(int(tcp.flags))
+            payload_length = len(tcp.payload) if tcp.payload else 0
         elif UDP in packet:
             protocol = "UDP"
-            src_port = packet[UDP].sport
-            dst_port = packet[UDP].dport
+            udp = packet[UDP]
+            src_port = udp.sport
+            dst_port = udp.dport
+            payload_length = len(udp.payload) if udp.payload else 0
         elif ICMP in packet:
             protocol = "ICMP"
+            payload_length = len(packet[ICMP].payload) if packet[ICMP].payload else 0
 
         pkt_data = {
-            "sourceIp": src_ip,
-            "destinationIp": dst_ip,
+            "sourceIp": ip_layer.src,
+            "destinationIp": ip_layer.dst,
             "sourcePort": src_port,
             "destinationPort": dst_port,
             "protocol": protocol,
-            "length": length
+            "length": length,
+            "ttl": ttl,
+            "tcpFlags": tcp_flags,
+            "payloadLength": payload_length,
         }
-        
+
         self.packet_queue.put(pkt_data)
+
+    # TCP flag byte layout per RFC 9293. We emit a hyphen-joined mnemonic so the
+    # backend can store and filter on it without re-parsing bits.
+    _TCP_FLAG_MAP = (
+        (0x01, "FIN"),
+        (0x02, "SYN"),
+        (0x04, "RST"),
+        (0x08, "PSH"),
+        (0x10, "ACK"),
+        (0x20, "URG"),
+        (0x40, "ECE"),
+        (0x80, "CWR"),
+    )
+
+    @classmethod
+    def _format_tcp_flags(cls, flag_byte):
+        names = [name for mask, name in cls._TCP_FLAG_MAP if flag_byte & mask]
+        return "-".join(names) if names else None
 
     def _sender_loop(self):
         batch = []
@@ -357,6 +524,8 @@ if __name__ == "__main__":
     parser.add_argument("--list-interfaces", action="store_true", help="List available capture interfaces and exit.")
     parser.add_argument("--register", action="store_true",
                         help="Pair this device with a NIDS account via the dashboard. Requires --url.")
+    parser.add_argument("--check-update", action="store_true",
+                        help="Check the server for a newer agent build, download if found, then exit. Requires --url.")
 
     args = parser.parse_args()
 
@@ -374,6 +543,29 @@ if __name__ == "__main__":
     api_key = args.key
     synthetic = args.synthetic
     iface = args.iface
+
+    if args.check_update:
+        if not server_url:
+            print("[-] --check-update requires --url <dashboard URL>", file=sys.stderr)
+            sys.exit(2)
+        manifest = check_for_update(server_url)
+        if not manifest:
+            print("[-] Could not reach version endpoint.")
+            sys.exit(1)
+        local = sha256_file(own_binary_path())
+        remote = manifest.get("sha256")
+        if local == remote:
+            print(f"[*] Agent is up to date ({local[:12]}…).")
+            sys.exit(0)
+        print(f"[↑] Update available: local {local[:12] if local else '??'}… -> remote {remote[:12]}…")
+        staged = apply_update(server_url, manifest)
+        if not staged:
+            sys.exit(3)
+        if getattr(sys, "frozen", False):
+            swap_and_restart(staged)
+        else:
+            print(f"[*] Downloaded to {staged} (dev mode; not swapping).")
+        sys.exit(0)
 
     if args.register:
         if not server_url:

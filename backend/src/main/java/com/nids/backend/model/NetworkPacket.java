@@ -28,6 +28,19 @@ public class NetworkPacket {
     private boolean isAnomaly;
     private String attackType; // e.g. "Normal", "DDoS", "PortScan"
 
+    // ── Enriched pre-classification fields (populated by the agent) ──
+    // Hyphen-separated TCP flag mnemonic, e.g. "SYN", "SYN-ACK", "PSH-ACK", "RST".
+    @Column(name = "tcp_flags", length = 32)
+    private String tcpFlags;
+
+    // Layer-4 payload size in bytes (excludes IP/TCP/UDP headers).
+    @Column(name = "payload_length")
+    private Integer payloadLength;
+
+    // IP TTL — useful for distinguishing local vs distant hops.
+    @Column(name = "ttl")
+    private Integer ttl;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "source", nullable = false, length = 16)
     private DataSource source = DataSource.SYNTHETIC;

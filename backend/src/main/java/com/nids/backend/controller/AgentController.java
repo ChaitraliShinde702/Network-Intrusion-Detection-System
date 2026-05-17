@@ -17,8 +17,13 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -42,27 +47,31 @@ public class AgentController {
      *   nids-agent-macos
      *   nids-agent-linux
      */
-    @GetMapping("/download")
-    public ResponseEntity<Resource> downloadAgent(@RequestParam(name = "os") String os) {
+    /** Map an OS query value to the canonical binary filename, or null if unrecognised. */
+    private static String filenameForOs(String os) {
         String normalized = os == null ? "" : os.toLowerCase();
-        String filename;
         switch (normalized) {
             case "windows":
             case "win":
-                filename = "nids-agent-windows.exe";
-                break;
+                return "nids-agent-windows.exe";
             case "macos":
             case "mac":
             case "darwin":
-                filename = "nids-agent-macos";
-                break;
+                return "nids-agent-macos";
             case "linux":
             case "ubuntu":
             case "debian":
-                filename = "nids-agent-linux";
-                break;
+                return "nids-agent-linux";
             default:
-                return ResponseEntity.badRequest().build();
+                return null;
+        }
+    }
+
+    @GetMapping("/download")
+    public ResponseEntity<Resource> downloadAgent(@RequestParam(name = "os") String os) {
+        String filename = filenameForOs(os);
+        if (filename == null) {
+            return ResponseEntity.badRequest().build();
         }
 
         File file = new File(binariesDir, filename);
@@ -77,6 +86,38 @@ public class AgentController {
             .contentLength(file.length())
             .contentType(MediaType.APPLICATION_OCTET_STREAM)
             .body(new FileSystemResource(file));
+    }
+
+    /**
+     * Version manifest for a given OS — SHA-256 of the prebuilt binary plus its
+     * size. The agent computes its own SHA-256 at startup and compares; on
+     * mismatch it downloads the new binary via /api/agent/download.
+     */
+    @GetMapping("/version")
+    public ResponseEntity<?> agentVersion(@RequestParam(name = "os") String os) {
+        String filename = filenameForOs(os);
+        if (filename == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "unknown os"));
+        }
+        File file = new File(binariesDir, filename);
+        if (!file.exists() || !file.isFile()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+        try {
+            byte[] bytes = Files.readAllBytes(file.toPath());
+            MessageDigest sha = MessageDigest.getInstance("SHA-256");
+            String hex = HexFormat.of().formatHex(sha.digest(bytes));
+            return ResponseEntity.ok(Map.of(
+                "os", os.toLowerCase(),
+                "filename", filename,
+                "sha256", hex,
+                "size", file.length(),
+                "lastModified", file.lastModified(),
+                "downloadUrl", "/api/agent/download?os=" + os.toLowerCase()
+            ));
+        } catch (IOException | NoSuchAlgorithmException e) {
+            return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));
+        }
     }
 
     /**
