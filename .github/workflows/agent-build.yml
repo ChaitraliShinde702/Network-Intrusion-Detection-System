@@ -15,17 +15,20 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            artifact: nids-agent-linux
+            artifact_name: agent-linux
+            binary: nids-agent-linux
             cmd: |
               pyinstaller -y nids_agent.spec
               mv dist/nids-agent dist/nids-agent-linux
           - os: macos-latest
-            artifact: nids-agent-macos
+            artifact_name: agent-macos
+            binary: nids-agent-macos
             cmd: |
               pyinstaller -y nids_agent.spec
               mv dist/nids-agent dist/nids-agent-macos
           - os: windows-latest
-            artifact: nids-agent-windows.exe
+            artifact_name: agent-windows
+            binary: nids-agent-windows.exe
             cmd: |
               pyinstaller -y nids_agent.spec
               mv dist/nids-agent.exe dist/nids-agent-windows.exe
@@ -56,8 +59,8 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: agent/dist/${{ matrix.artifact }}
+          name: ${{ matrix.artifact_name }}
+          path: agent/dist/${{ matrix.binary }}
           if-no-files-found: error
 
   commit-binaries:
@@ -72,18 +75,16 @@ jobs:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
-          path: agent/dist
+          path: artifacts
 
-      - name: Flatten artifact directories
+      - name: Stage binaries into agent/dist
         run: |
-          cd agent/dist
-          # Each artifact lands in its own subfolder; flatten.
-          for d in */; do
-            mv "$d"* . 2>/dev/null || true
-            rmdir "$d" 2>/dev/null || true
-          done
-          chmod +x nids-agent-linux nids-agent-macos 2>/dev/null || true
-          ls -la
+          mkdir -p agent/dist
+          mv artifacts/agent-linux/nids-agent-linux       agent/dist/nids-agent-linux
+          mv artifacts/agent-macos/nids-agent-macos       agent/dist/nids-agent-macos
+          mv artifacts/agent-windows/nids-agent-windows.exe agent/dist/nids-agent-windows.exe
+          chmod +x agent/dist/nids-agent-linux agent/dist/nids-agent-macos
+          ls -la agent/dist/
 
       - name: Commit binaries back to repo
         run: |
