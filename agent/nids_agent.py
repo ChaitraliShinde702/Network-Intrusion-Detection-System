@@ -32,11 +32,19 @@ def load_config():
             print(f"[-] Failed to read config file: {e}", flush=True)
     return None
 
+# Standard Ethernet MTU (1500 payload + 14 header + 4 VLAN). Modern NICs use
+# TSO/GRO and hand libpcap "virtual" packets of 60–80KB that are actually
+# transmitted as multiple wire frames — clamp to wire size so the backend
+# detection rules see truthful per-packet lengths.
+WIRE_MAX_LENGTH = 1518
+
+
 class NidsAgent:
-    def __init__(self, server_url, api_key, synthetic=False):
+    def __init__(self, server_url, api_key, synthetic=False, iface=None):
         self.server_url = server_url.rstrip('/')
         self.api_key = api_key
         self.synthetic = synthetic
+        self.iface = iface
         self.packet_queue = queue.Queue()
         self.is_running = True
         
@@ -62,7 +70,8 @@ class NidsAgent:
         if self.synthetic:
             print("[*] SYNTHETIC MODE ENABLED. Real packet capture is bypassed.", flush=True)
         else:
-            print("[*] Starting packet capture...", flush=True)
+            iface_label = self.iface if self.iface else "auto-detect"
+            print(f"[*] Starting packet capture on interface: {iface_label}", flush=True)
 
     def _heartbeat_loop(self):
         """Periodically ping the server so the dashboard knows the agent is alive."""
@@ -86,10 +95,10 @@ class NidsAgent:
         if not IP in packet:
             return
 
-        # Extract features
+        # Extract features. Clamp length to wire-MTU — see WIRE_MAX_LENGTH note.
         src_ip = packet[IP].src
         dst_ip = packet[IP].dst
-        length = len(packet)
+        length = min(len(packet), WIRE_MAX_LENGTH)
         protocol = "OTHER"
         src_port = 0
         dst_port = 0
@@ -158,8 +167,17 @@ class NidsAgent:
             
         try:
             from scapy.all import sniff
-            # Try to sniff real network traffic
-            sniff(prn=self._packet_callback, store=0)
+            # snaplen=WIRE_MAX_LENGTH truncates captured frames at the wire MTU
+            # so coalesced TSO/GRO segments don't get reported as 60–80KB
+            # "exfiltration" events to the backend.
+            sniff_kwargs = {
+                "prn": self._packet_callback,
+                "store": 0,
+                "snaplen": WIRE_MAX_LENGTH,
+            }
+            if self.iface:
+                sniff_kwargs["iface"] = self.iface
+            sniff(**sniff_kwargs)
         except RuntimeError as e:
             if "winpcap is not installed" in str(e).lower() or "libpcap" in str(e).lower():
                 print("[-] Npcap/WinPcap not found. Falling back to SYNTHETIC packet generation for testing.", flush=True)
@@ -220,19 +238,33 @@ if __name__ == "__main__":
     parser.add_argument("--url", required=False, help="NIDS Backend URL (e.g., http://localhost:8080)")
     parser.add_argument("--key", required=False, help="Your API Key from the dashboard")
     parser.add_argument("--synthetic", action="store_true", help="Use synthetic traffic generation")
-    
+    parser.add_argument("--iface", required=False, help="Network interface to sniff on (e.g. en0, eth0, Ethernet). Default: scapy auto-detect.")
+    parser.add_argument("--list-interfaces", action="store_true", help="List available capture interfaces and exit.")
+
     args = parser.parse_args()
+
+    if args.list_interfaces:
+        try:
+            from scapy.all import get_if_list
+            print("Available interfaces:")
+            for name in get_if_list():
+                print(f"  {name}")
+        except Exception as e:
+            print(f"[-] Could not list interfaces: {e}")
+        sys.exit(0)
 
     server_url = args.url
     api_key = args.key
     synthetic = args.synthetic
+    iface = args.iface
 
     # If CLI args not provided, try loading from config file
-    if not server_url or not api_key:
+    if not server_url or not api_key or not iface:
         config = load_config()
         if config:
             server_url = server_url or config.get("serverUrl", "")
             api_key = api_key or config.get("apiKey", "")
+            iface = iface or config.get("iface")
             if "synthetic" in config:
                 synthetic = synthetic or config.get("synthetic", False)
         
@@ -254,5 +286,5 @@ if __name__ == "__main__":
         input("\n  Press Enter to exit...")
         sys.exit(1)
     
-    agent = NidsAgent(server_url=server_url, api_key=api_key, synthetic=synthetic)
+    agent = NidsAgent(server_url=server_url, api_key=api_key, synthetic=synthetic, iface=iface)
     agent.start()
