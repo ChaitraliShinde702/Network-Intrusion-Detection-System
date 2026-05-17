@@ -84,7 +84,11 @@ services:
       SCORE_INTERVAL_SECONDS: 60
       ANOMALY_THRESHOLD: -0.10
       MIN_TRAINING_SAMPLES: 200
+      MODEL_DIR: /var/lib/nids-ml
+      FLOW_WINDOW_SECONDS: 30
       TZ: Asia/Kolkata
+    volumes:
+      - nids_ml_models:/var/lib/nids-ml
     networks:
       - nids-network
 
@@ -102,6 +106,7 @@ services:
 
 volumes:
   nids_mysql_data:
+  nids_ml_models:
 
 networks:
   nids-network:

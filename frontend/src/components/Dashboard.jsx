@@ -2,6 +2,7 @@ import React, { useContext, useState, useEffect, useCallback } from 'react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { Activity, ShieldAlert, AlertTriangle, Cpu, Terminal, Copy, Check, Download, Wifi, WifiOff, MonitorDown, Trash2 } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
+import MlStatusPanel from './MlStatusPanel';
 import axios from 'axios';
 
 // ─── OS detection helpers ─────────────────────────────────────
@@ -432,6 +433,9 @@ const Dashboard = ({ stats, alerts, packets }) => {
             </AreaChart>
           </ResponsiveContainer>
         </div>
+
+        {/* ML Engine Panel */}
+        <MlStatusPanel />
 
         {/* Alerts Feed */}
         <div className="alerts-section glass-panel">

@@ -31,4 +31,6 @@ public interface NetworkPacketRepository extends JpaRepository<NetworkPacket, Lo
     List<NetworkPacket> findTop500ByMlScoreIsNullAndSourceOrderByIdAsc(DataSource source);
     // Recently-scored "normal" traffic for the trainer to learn from.
     List<NetworkPacket> findTop2000BySourceAndIsAnomalyFalseOrderByIdDesc(DataSource source);
+    // Labelled SYNTHETIC packets (mixed classes) for the offline evaluation harness.
+    List<NetworkPacket> findTop2000BySourceOrderByIdDesc(DataSource source);
 }

@@ -63,6 +63,13 @@ public class MlController {
         return ResponseEntity.ok(packetRepository.findTop2000BySourceAndIsAnomalyFalseOrderByIdDesc(DataSource.LIVE));
     }
 
+    /** Labelled SYNTHETIC packets (both classes) for the offline evaluation harness. */
+    @GetMapping("/packets/labelled")
+    public ResponseEntity<?> labelled(@RequestHeader(value = "X-ML-Token", required = false) String token) {
+        if (!authorized(token)) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        return ResponseEntity.ok(packetRepository.findTop2000BySourceOrderByIdDesc(DataSource.SYNTHETIC));
+    }
+
     /**
      * Ingest a batch of {id, score, isAnomaly} records. For anomalous packets
      * we also write an Alert if no rule-engine alert already exists for the

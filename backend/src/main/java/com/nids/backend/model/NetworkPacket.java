@@ -1,6 +1,7 @@
 package com.nids.backend.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import lombok.Data;
 import java.time.LocalDate;
@@ -59,4 +60,10 @@ public class NetworkPacket {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id")
     private User owner;
+
+    // Exposed for the ML service to bucket packets by owner without leaking the User graph.
+    @JsonProperty("ownerUsername")
+    public String getOwnerUsername() {
+        return owner != null ? owner.getUsername() : null;
+    }
 }
