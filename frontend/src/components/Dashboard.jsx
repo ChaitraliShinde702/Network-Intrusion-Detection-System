@@ -434,9 +434,6 @@ const Dashboard = ({ stats, alerts, packets }) => {
           </ResponsiveContainer>
         </div>
 
-        {/* ML Engine Panel */}
-        <MlStatusPanel />
-
         {/* Alerts Feed */}
         <div className="alerts-section glass-panel">
           <h3 style={{color: 'var(--text-muted)'}}>Recent Anomalies</h3>
@@ -461,6 +458,9 @@ const Dashboard = ({ stats, alerts, packets }) => {
             )}
           </div>
         </div>
+
+        {/* ML Engine Panel — full-width row */}
+        <MlStatusPanel />
 
       </div>
     </div>

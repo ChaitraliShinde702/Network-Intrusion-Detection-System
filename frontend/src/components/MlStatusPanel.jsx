@@ -19,7 +19,7 @@ const MlStatusPanel = () => {
   const ready = !!status.ready;
 
   return (
-    <div className="glass-panel" style={{ padding: 20, gridColumn: 'span 2' }}>
+    <div className="glass-panel" style={{ padding: 20, gridColumn: 'span 12' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
         <Brain size={20} color="var(--accent-purple)" />
         <h3 style={{ margin: 0, color: 'var(--text-muted)' }}>ML Engine</h3>
@@ -35,15 +35,15 @@ const MlStatusPanel = () => {
         </span>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 14 }}>
         <Metric label="Models" value={owners.length} />
         <Metric label="Total Samples" value={(status.samples || 0).toLocaleString()} />
         <Metric label="Threshold" value={status.threshold != null ? status.threshold.toFixed(2) : '—'} />
+        <Metric label="Feature Dim" value={status.featureDim || '—'} />
       </div>
 
       <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
         Last trained: <span style={{ color: '#fff' }}>{status.lastTrainedAt || 'never'}</span>
-        {status.featureDim ? <> &middot; feature dim {status.featureDim}</> : null}
       </div>
 
       {owners.length > 0 ? (
