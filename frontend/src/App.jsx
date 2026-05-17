@@ -48,25 +48,32 @@ function AppLayout() {
   }, [dismissNotification]);
 
   useEffect(() => {
-    // 1. Fetch initial data via REST (will send HttpOnly cookie)
-    axios.get('/api/nids/alerts').then(res => {
-      setAlerts(res.data);
-      const crit = res.data.filter(a => a.severity === 'CRITICAL').length;
-      const high = res.data.filter(a => a.severity === 'HIGH').length;
-      setStats(prev => ({ ...prev, criticalAlerts: crit, highAlerts: high }));
-    }).catch(console.error);
+    // Rehydrate state from REST. Called on mount AND every WS (re)connect
+    // so a backend restart automatically refreshes the dashboard.
+    const refetchInitialState = () => {
+      axios.get('/api/nids/alerts').then(res => {
+        setAlerts(res.data);
+        const crit = res.data.filter(a => a.severity === 'CRITICAL').length;
+        const high = res.data.filter(a => a.severity === 'HIGH').length;
+        setStats(prev => ({ ...prev, criticalAlerts: crit, highAlerts: high }));
+      }).catch(console.error);
 
-    axios.get('/api/nids/packets').then(res => {
-        setPackets(res.data.reverse());
-        setStats(prev => ({ ...prev, totalScanned: res.data.length }));
-    }).catch(console.error);
+      axios.get('/api/nids/packets').then(res => {
+          setPackets(res.data.reverse());
+          setStats(prev => ({ ...prev, totalScanned: res.data.length }));
+      }).catch(console.error);
+    };
+
+    refetchInitialState();
 
     // 2. Connect to WebSocket
     const client = new Client({
-      webSocketFactory: () => new SockJS('/api/ws'),
+      webSocketFactory: () => new SockJS('/ws-nids'),
       reconnectDelay: 5000,
       onConnect: () => {
         console.log("Connected to WebSocket");
+        // Refresh state on every (re)connect — covers backend restarts.
+        refetchInitialState();
 
         client.subscribe(`/topic/alerts/${user.username}`, message => {
           const newAlert = JSON.parse(message.body);

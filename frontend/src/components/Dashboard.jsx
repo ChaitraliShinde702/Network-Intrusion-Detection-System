@@ -4,12 +4,47 @@ import { Activity, ShieldAlert, AlertTriangle, Cpu, Terminal, Copy, Check, Downl
 import { AuthContext } from '../context/AuthContext';
 import axios from 'axios';
 
+// ─── OS detection helpers ─────────────────────────────────────
+const detectOS = () => {
+  const ua = (navigator.userAgent || '').toLowerCase();
+  const platform = (navigator.userAgentData?.platform || navigator.platform || '').toLowerCase();
+  if (platform.includes('mac') || ua.includes('mac os')) return 'macos';
+  if (platform.includes('win') || ua.includes('windows')) return 'windows';
+  if (platform.includes('linux') || ua.includes('linux')) return 'linux';
+  return 'linux';
+};
+
+const OS_INFO = {
+  windows: {
+    label: 'Windows',
+    filename: 'nids-agent-windows.exe',
+    runCmd: (origin, key) => `nids-agent-windows.exe --url ${origin} --key ${key}`,
+    install: 'Double-click the downloaded file (or run it from PowerShell). Place nids-config.json in the same folder for auto-config.',
+    icon: '🪟',
+  },
+  macos: {
+    label: 'macOS',
+    filename: 'nids-agent-macos',
+    runCmd: (origin, key) => `chmod +x ./nids-agent-macos\nsudo ./nids-agent-macos --url ${origin} --key ${key}`,
+    install: 'Make it executable and run with sudo (raw-socket capture requires root). If Gatekeeper blocks it: System Settings → Privacy & Security → "Open Anyway".',
+    icon: '',
+  },
+  linux: {
+    label: 'Linux (Ubuntu/Debian)',
+    filename: 'nids-agent-linux',
+    runCmd: (origin, key) => `chmod +x ./nids-agent-linux\nsudo ./nids-agent-linux --url ${origin} --key ${key}`,
+    install: 'Make executable and run with sudo. If sniffing fails, install libpcap: sudo apt-get install libpcap-dev',
+    icon: '🐧',
+  },
+};
+
 const Dashboard = ({ stats, alerts, packets }) => {
   const { user } = useContext(AuthContext);
   const [copied, setCopied] = useState(false);
   const [showAgentSetup, setShowAgentSetup] = useState(false);
   const [agentOnline, setAgentOnline] = useState(false);
   const [agentLastSeen, setAgentLastSeen] = useState(null);
+  const [selectedOs, setSelectedOs] = useState(detectOS());
 
   // ─── Poll agent status every 15 seconds ───
   const checkAgentStatus = useCallback(() => {
@@ -108,7 +143,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
               )}
             </div>
 
-            {/* Step 1: Download Agent */}
+            {/* Step 1: Pick OS + Download Agent */}
             <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '10px', marginBottom: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
                 <span style={{
@@ -116,18 +151,34 @@ const Dashboard = ({ stats, alerts, packets }) => {
                   width: '24px', height: '24px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
                   fontWeight: 700, fontSize: '12px', color: '#fff', flexShrink: 0
                 }}>1</span>
-                <h4 style={{ fontSize: '14px', margin: 0 }}>Download the Agent</h4>
+                <h4 style={{ fontSize: '14px', margin: 0 }}>
+                  Download the Agent — detected: <span style={{ color: 'var(--accent-blue)' }}>{OS_INFO[detectOS()].label}</span>
+                </h4>
               </div>
+
+              {/* OS Tabs */}
+              <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
+                {Object.entries(OS_INFO).map(([key, info]) => (
+                  <button key={key} onClick={() => setSelectedOs(key)} style={{
+                    background: selectedOs === key ? 'linear-gradient(135deg, var(--accent-blue), var(--accent-purple))' : 'rgba(255,255,255,0.05)',
+                    border: selectedOs === key ? 'none' : '1px solid rgba(255,255,255,0.1)',
+                    color: '#fff', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '12px', fontWeight: 500
+                  }}>
+                    {info.icon} {info.label}
+                  </button>
+                ))}
+              </div>
+
               <p style={{ color: 'var(--text-muted)', fontSize: '13px', marginBottom: '12px', lineHeight: 1.5 }}>
-                Download the standalone <code style={{ color: 'var(--accent-blue)' }}>nids-agent.exe</code> — no Python installation needed.
+                {OS_INFO[selectedOs].install}
               </p>
-              <a href="/downloads/nids-agent.exe" download style={{
+              <a href={`/api/agent/download?os=${selectedOs}`} download={OS_INFO[selectedOs].filename} style={{
                 display: 'inline-flex', alignItems: 'center', gap: '8px',
                 background: 'linear-gradient(135deg, var(--accent-blue), var(--accent-purple))',
                 border: 'none', color: '#fff', padding: '10px 20px', borderRadius: '8px',
                 cursor: 'pointer', fontWeight: 600, fontSize: '14px', textDecoration: 'none'
               }}>
-                <Download size={16} /> Download nids-agent.exe
+                <Download size={16} /> Download {OS_INFO[selectedOs].filename}
               </a>
             </div>
 
@@ -165,14 +216,16 @@ const Dashboard = ({ stats, alerts, packets }) => {
                 <h4 style={{ fontSize: '14px', margin: 0 }}>Run the Agent</h4>
               </div>
               <p style={{ color: 'var(--text-muted)', fontSize: '13px', marginBottom: '12px', lineHeight: 1.5 }}>
-                Double-click <code style={{ color: 'var(--accent-blue)' }}>nids-agent.exe</code> to start. It will automatically read the config file and begin streaming data.
+                Run the agent — it will auto-read <code style={{ color: 'var(--accent-blue)' }}>nids-config.json</code> if placed alongside, or use the CLI args below.
               </p>
-              <div style={{ background: 'rgba(255,255,255,0.05)', padding: '12px', borderRadius: '8px', fontFamily: 'monospace', fontSize: '13px', color: '#ccc' }}>
-                <div style={{ color: 'var(--text-muted)', marginBottom: '4px' }}>📁 Your folder should look like:</div>
-                <div style={{ paddingLeft: '12px' }}>
-                  <span style={{ color: 'var(--accent-blue)' }}>nids-agent.exe</span><br />
-                  <span style={{ color: 'var(--accent-purple)' }}>nids-config.json</span>
-                </div>
+              <pre style={{ background: 'rgba(255,255,255,0.05)', padding: '12px', borderRadius: '8px', fontFamily: 'monospace', fontSize: '13px', color: '#ccc', margin: 0, whiteSpace: 'pre-wrap' }}>
+{OS_INFO[selectedOs].runCmd(window.location.origin, user?.apiKey || '<API_KEY>')}
+              </pre>
+              <div style={{ marginTop: '10px', fontFamily: 'monospace', fontSize: '12px', color: 'var(--text-muted)' }}>
+                📁 Your folder should contain:{' '}
+                <span style={{ color: 'var(--accent-blue)' }}>{OS_INFO[selectedOs].filename}</span>
+                {' + '}
+                <span style={{ color: 'var(--accent-purple)' }}>nids-config.json</span>
               </div>
             </div>
 
@@ -194,8 +247,8 @@ const Dashboard = ({ stats, alerts, packets }) => {
                   </button>
                 </div>
                 <h4 style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px' }}>Run with CLI arguments</h4>
-                <code style={{ display: 'block', background: 'rgba(255,255,255,0.05)', padding: '10px', borderRadius: '6px', color: '#fff', fontSize: '13px' }}>
-                  nids-agent.exe --url {window.location.origin} --key {user?.apiKey} --synthetic
+                <code style={{ display: 'block', background: 'rgba(255,255,255,0.05)', padding: '10px', borderRadius: '6px', color: '#fff', fontSize: '13px', whiteSpace: 'pre-wrap' }}>
+                  {OS_INFO[selectedOs].runCmd(window.location.origin, user?.apiKey || '<API_KEY>')} --synthetic
                 </code>
               </div>
             </details>

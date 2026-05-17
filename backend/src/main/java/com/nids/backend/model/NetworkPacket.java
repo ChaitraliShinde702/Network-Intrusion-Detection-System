@@ -28,6 +28,10 @@ public class NetworkPacket {
     private boolean isAnomaly;
     private String attackType; // e.g. "Normal", "DDoS", "PortScan"
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source", nullable = false, length = 16)
+    private DataSource source = DataSource.SYNTHETIC;
+
     private LocalDateTime timestamp;
 
     @Column(name = "packet_date")

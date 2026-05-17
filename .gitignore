@@ -18,12 +18,22 @@ frontend/public/downloads/
 
 # ──────────────── Python Agent ────────────────
 agent/venv/
+agent/.venv-build/
 agent/__pycache__/
-agent/dist/
 agent/build/
 *.pyc
 *.pyo
 *.pyd
+
+# Agent binaries: keep canonical prebuilt artifacts (served by /api/agent/download
+# and committed by .github/workflows/agent-build.yml), but ignore build leftovers.
+agent/dist/*
+!agent/dist/nids-agent-linux
+!agent/dist/nids-agent-macos
+!agent/dist/nids-agent-macos-arm64
+!agent/dist/nids-agent-macos-x86_64
+!agent/dist/nids-agent-windows.exe
+!agent/dist/.gitkeep
 
 # ──────────────── IDE / Editor ────────────────
 .idea/

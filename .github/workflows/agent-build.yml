@@ -1,0 +1,98 @@
+name: Build NIDS Agent Binaries
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'agent/**'
+      - '.github/workflows/agent-build.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: nids-agent-linux
+            cmd: |
+              pyinstaller -y nids_agent.spec
+              mv dist/nids-agent dist/nids-agent-linux
+          - os: macos-latest
+            artifact: nids-agent-macos
+            cmd: |
+              pyinstaller -y nids_agent.spec
+              mv dist/nids-agent dist/nids-agent-macos
+          - os: windows-latest
+            artifact: nids-agent-windows.exe
+            cmd: |
+              pyinstaller -y nids_agent.spec
+              mv dist/nids-agent.exe dist/nids-agent-windows.exe
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install libpcap (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libpcap-dev
+
+      - name: Install Python deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build
+        shell: bash
+        run: ${{ matrix.cmd }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: agent/dist/${{ matrix.artifact }}
+          if-no-files-found: error
+
+  commit-binaries:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: agent/dist
+
+      - name: Flatten artifact directories
+        run: |
+          cd agent/dist
+          # Each artifact lands in its own subfolder; flatten.
+          for d in */; do
+            mv "$d"* . 2>/dev/null || true
+            rmdir "$d" 2>/dev/null || true
+          done
+          chmod +x nids-agent-linux nids-agent-macos 2>/dev/null || true
+          ls -la
+
+      - name: Commit binaries back to repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add agent/dist/nids-agent-linux agent/dist/nids-agent-macos agent/dist/nids-agent-windows.exe
+          if git diff --cached --quiet; then
+            echo "No binary changes to commit."
+            exit 0
+          fi
+          git commit -m "ci: rebuild agent binaries [skip ci]"
+          git push

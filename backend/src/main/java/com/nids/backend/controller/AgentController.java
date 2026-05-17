@@ -5,10 +5,16 @@ import com.nids.backend.model.User;
 import com.nids.backend.repository.UserRepository;
 import com.nids.backend.service.NidsEngineService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.io.File;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -22,6 +28,53 @@ public class AgentController {
 
     private final UserRepository userRepository;
     private final NidsEngineService nidsEngineService;
+
+    @Value("${nids.agent.binaries.dir:/opt/nids/agents}")
+    private String binariesDir;
+
+    /**
+     * Download the prebuilt agent binary for a specific OS.
+     * Expected filenames in {@code nids.agent.binaries.dir}:
+     *   nids-agent-windows.exe
+     *   nids-agent-macos
+     *   nids-agent-linux
+     */
+    @GetMapping("/download")
+    public ResponseEntity<Resource> downloadAgent(@RequestParam(name = "os") String os) {
+        String normalized = os == null ? "" : os.toLowerCase();
+        String filename;
+        switch (normalized) {
+            case "windows":
+            case "win":
+                filename = "nids-agent-windows.exe";
+                break;
+            case "macos":
+            case "mac":
+            case "darwin":
+                filename = "nids-agent-macos";
+                break;
+            case "linux":
+            case "ubuntu":
+            case "debian":
+                filename = "nids-agent-linux";
+                break;
+            default:
+                return ResponseEntity.badRequest().build();
+        }
+
+        File file = new File(binariesDir, filename);
+        if (!file.exists() || !file.isFile()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentDispositionFormData("attachment", filename);
+        return ResponseEntity.ok()
+            .headers(headers)
+            .contentLength(file.length())
+            .contentType(MediaType.APPLICATION_OCTET_STREAM)
+            .body(new FileSystemResource(file));
+    }
 
     /**
      * Endpoint for the Python agent to send a single packet or a batch of packets.

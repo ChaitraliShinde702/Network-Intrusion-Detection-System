@@ -1,6 +1,7 @@
 package com.nids.backend.controller;
 
 import com.nids.backend.model.Alert;
+import com.nids.backend.model.DataSource;
 import com.nids.backend.model.NetworkPacket;
 import com.nids.backend.model.User;
 import com.nids.backend.repository.AlertRepository;
@@ -37,62 +38,105 @@ public class NidsController {
         return userRepository.findByUsername(auth.getName()).orElse(null);
     }
 
+    /**
+     * Parse the optional ?source= query param.
+     * Returns null when "all" — meaning no filter (mixed view, typically admin/demo).
+     * Defaults to LIVE so real-agent traffic is what users see.
+     */
+    private DataSource parseSource(String raw) {
+        if (raw == null || raw.isBlank()) return DataSource.LIVE;
+        if ("all".equalsIgnoreCase(raw)) return null;
+        try {
+            return DataSource.valueOf(raw.toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return DataSource.LIVE;
+        }
+    }
+
     // --- USER-SCOPED DATA ---
     // Each user only sees their own alerts and packets
 
     @GetMapping("/alerts")
-    public ResponseEntity<?> getRecentAlerts(Authentication auth) {
+    public ResponseEntity<?> getRecentAlerts(Authentication auth,
+                                             @RequestParam(required = false) String source) {
         User user = getAuthenticatedUser(auth);
         if (user == null) return ResponseEntity.status(401).build();
 
+        DataSource ds = parseSource(source);
+
         // Admin sees all data; regular users see only their own
         if ("ADMIN".equals(user.getRole())) {
-            return ResponseEntity.ok(alertRepository.findTop50ByOrderByTimestampDesc());
+            return ResponseEntity.ok(ds == null
+                ? alertRepository.findTop50ByOrderByTimestampDesc()
+                : alertRepository.findTop50BySourceOrderByTimestampDesc(ds));
         }
-        return ResponseEntity.ok(alertRepository.findTop50ByOwnerOrderByTimestampDesc(user));
+        return ResponseEntity.ok(ds == null
+            ? alertRepository.findTop50ByOwnerOrderByTimestampDesc(user)
+            : alertRepository.findTop50ByOwnerAndSourceOrderByTimestampDesc(user, ds));
     }
 
     @GetMapping("/alerts/page")
     public ResponseEntity<?> getAlertsPage(Authentication auth,
                                            @RequestParam(required = false) String date,
+                                           @RequestParam(required = false) String source,
                                            @RequestParam(defaultValue = "0") int page,
                                            @RequestParam(defaultValue = "10") int size) {
         User user = getAuthenticatedUser(auth);
         if (user == null) return ResponseEntity.status(401).build();
 
         LocalDate filterDate = (date != null && !date.isEmpty()) ? LocalDate.parse(date) : LocalDate.now();
+        DataSource ds = parseSource(source);
+        PageRequest pr = PageRequest.of(page, size);
 
         if ("ADMIN".equals(user.getRole())) {
-            return ResponseEntity.ok(alertRepository.findByAlertDateOrderByTimestampDesc(filterDate, PageRequest.of(page, size)));
+            return ResponseEntity.ok(ds == null
+                ? alertRepository.findByAlertDateOrderByTimestampDesc(filterDate, pr)
+                : alertRepository.findBySourceAndAlertDateOrderByTimestampDesc(ds, filterDate, pr));
         }
-        return ResponseEntity.ok(alertRepository.findByOwnerAndAlertDateOrderByTimestampDesc(user, filterDate, PageRequest.of(page, size)));
+        return ResponseEntity.ok(ds == null
+            ? alertRepository.findByOwnerAndAlertDateOrderByTimestampDesc(user, filterDate, pr)
+            : alertRepository.findByOwnerAndSourceAndAlertDateOrderByTimestampDesc(user, ds, filterDate, pr));
     }
 
     @GetMapping("/packets")
-    public ResponseEntity<?> getRecentPackets(Authentication auth) {
+    public ResponseEntity<?> getRecentPackets(Authentication auth,
+                                              @RequestParam(required = false) String source) {
         User user = getAuthenticatedUser(auth);
         if (user == null) return ResponseEntity.status(401).build();
 
+        DataSource ds = parseSource(source);
+
         if ("ADMIN".equals(user.getRole())) {
-            return ResponseEntity.ok(packetRepository.findTop100ByOrderByTimestampDesc());
+            return ResponseEntity.ok(ds == null
+                ? packetRepository.findTop100ByOrderByTimestampDesc()
+                : packetRepository.findTop100BySourceOrderByTimestampDesc(ds));
         }
-        return ResponseEntity.ok(packetRepository.findTop100ByOwnerOrderByTimestampDesc(user));
+        return ResponseEntity.ok(ds == null
+            ? packetRepository.findTop100ByOwnerOrderByTimestampDesc(user)
+            : packetRepository.findTop100ByOwnerAndSourceOrderByTimestampDesc(user, ds));
     }
 
     @GetMapping("/packets/page")
     public ResponseEntity<?> getPacketsPage(Authentication auth,
                                             @RequestParam(required = false) String date,
+                                            @RequestParam(required = false) String source,
                                             @RequestParam(defaultValue = "0") int page,
                                             @RequestParam(defaultValue = "10") int size) {
         User user = getAuthenticatedUser(auth);
         if (user == null) return ResponseEntity.status(401).build();
 
         LocalDate filterDate = (date != null && !date.isEmpty()) ? LocalDate.parse(date) : LocalDate.now();
+        DataSource ds = parseSource(source);
+        PageRequest pr = PageRequest.of(page, size);
 
         if ("ADMIN".equals(user.getRole())) {
-            return ResponseEntity.ok(packetRepository.findByPacketDateOrderByTimestampDesc(filterDate, PageRequest.of(page, size)));
+            return ResponseEntity.ok(ds == null
+                ? packetRepository.findByPacketDateOrderByTimestampDesc(filterDate, pr)
+                : packetRepository.findBySourceAndPacketDateOrderByTimestampDesc(ds, filterDate, pr));
         }
-        return ResponseEntity.ok(packetRepository.findByOwnerAndPacketDateOrderByTimestampDesc(user, filterDate, PageRequest.of(page, size)));
+        return ResponseEntity.ok(ds == null
+            ? packetRepository.findByOwnerAndPacketDateOrderByTimestampDesc(user, filterDate, pr)
+            : packetRepository.findByOwnerAndSourceAndPacketDateOrderByTimestampDesc(user, ds, filterDate, pr));
     }
 
     @DeleteMapping("/data")

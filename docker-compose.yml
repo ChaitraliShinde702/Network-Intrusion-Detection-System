@@ -20,6 +20,7 @@ services:
       MYSQL_DATABASE: nids
       MYSQL_USER: nids_user
       MYSQL_PASSWORD: nids_pass
+      TZ: Asia/Kolkata
     ports:
       - "3307:3306"           # Expose on 3307 to avoid conflicts with local MySQL
     volumes:
@@ -41,12 +42,18 @@ services:
       db:
         condition: service_healthy
     environment:
-      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/nids?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/nids?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Kolkata
       SPRING_DATASOURCE_USERNAME: nids_user
       SPRING_DATASOURCE_PASSWORD: nids_pass
       SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      NIDS_AGENT_BINARIES_DIR: /opt/nids/agents
+      TZ: Asia/Kolkata
     ports:
       - "8080:8080"
+    volumes:
+      # Drop prebuilt agent binaries here so /api/agent/download can serve them.
+      # Expected filenames: nids-agent-windows.exe, nids-agent-macos, nids-agent-linux
+      - ./agent/dist:/opt/nids/agents:ro
     networks:
       - nids-network
 
