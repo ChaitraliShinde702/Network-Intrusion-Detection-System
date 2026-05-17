@@ -2,7 +2,7 @@ name: Build NIDS Agent Binaries
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, docker-setup]
     paths:
       - 'agent/**'
       - '.github/workflows/agent-build.yml'
