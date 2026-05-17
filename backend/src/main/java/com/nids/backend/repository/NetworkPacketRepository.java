@@ -25,4 +25,10 @@ public interface NetworkPacketRepository extends JpaRepository<NetworkPacket, Lo
     Page<NetworkPacket> findBySourceAndPacketDateOrderByTimestampDesc(DataSource source, LocalDate date, Pageable pageable);
 
     void deleteByOwner(User owner);
+
+    // ── ML pipeline support ──
+    // Packets the ML scorer hasn't processed yet.
+    List<NetworkPacket> findTop500ByMlScoreIsNullAndSourceOrderByIdAsc(DataSource source);
+    // Recently-scored "normal" traffic for the trainer to learn from.
+    List<NetworkPacket> findTop2000BySourceAndIsAnomalyFalseOrderByIdDesc(DataSource source);
 }

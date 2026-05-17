@@ -48,6 +48,16 @@ const Dashboard = ({ stats, alerts, packets }) => {
   const [pairCode, setPairCode] = useState('');
   const [pairStatus, setPairStatus] = useState(null); // { type: 'ok' | 'err', message: string }
   const [pairing, setPairing] = useState(false);
+  const [mlStatus, setMlStatus] = useState({ ready: false });
+
+  useEffect(() => {
+    const refresh = () => {
+      axios.get('/api/ml/status').then(r => setMlStatus(r.data)).catch(() => {});
+    };
+    refresh();
+    const id = setInterval(refresh, 30000);
+    return () => clearInterval(id);
+  }, []);
 
   const submitPairCode = async (e) => {
     e?.preventDefault?.();
@@ -395,7 +405,9 @@ const Dashboard = ({ stats, alerts, packets }) => {
 
         <div className="kpi-card glass-panel">
            <span className="kpi-title">Engine Mode</span>
-           <span className="kpi-value text-gradient" style={{fontSize: 24, marginTop: 4}}>Rule-Based <br/>(Prep for ML)</span>
+           <span className="kpi-value text-gradient" style={{fontSize: 24, marginTop: 4}}>
+             {mlStatus.ready ? <>Rule + ML <br/><span style={{fontSize: 12, color: 'var(--text-muted)'}}>IsolationForest · {mlStatus.samples || 0} samples</span></> : <>Rule-Based <br/>(ML warming up)</>}
+           </span>
            <Cpu className="kpi-icon" size={48} color="var(--accent-purple)" />
         </div>
 

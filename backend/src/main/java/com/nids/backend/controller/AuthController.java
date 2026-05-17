@@ -45,29 +45,8 @@ public class AuthController {
         }
     }
 
-    @PostMapping("/register")
-    public ResponseEntity<?> registerUser(@RequestBody Map<String, String> signUpRequest) {
-        String username = signUpRequest.get("username");
-        String password = signUpRequest.get("password");
-        String email = signUpRequest.getOrDefault("email", "");
-        String organization = signUpRequest.getOrDefault("organization", "");
-
-        if (userRepository.findByUsername(username).isPresent()) {
-            return ResponseEntity.badRequest().body("{\"message\": \"Username is already taken.\"}");
-        }
-
-        User user = new User();
-        user.setUsername(username);
-        user.setPassword(passwordEncoder.encode(password));
-        user.setEmail(email);
-        user.setOrganization(organization);
-        user.setRole("USER");
-        user.setEnabled(true);
-
-        userRepository.save(user);
-
-        return ResponseEntity.ok("{\"message\": \"User registered successfully.\"}");
-    }
+    // Public self-registration has been removed. Admins create accounts through
+    // POST /api/admin/users (see AdminController).
 
     @PostMapping("/logout")
     public ResponseEntity<?> logoutUser(HttpServletResponse response) {

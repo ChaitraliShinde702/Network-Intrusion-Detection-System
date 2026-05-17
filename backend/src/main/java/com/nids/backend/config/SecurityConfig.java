@@ -41,7 +41,7 @@ public class SecurityConfig {
             )
             .cors(org.springframework.security.config.Customizer.withDefaults())
             .authorizeHttpRequests(authz -> authz
-                .requestMatchers("/api/auth/**", "/ws-nids/**", "/error", "/api/agent/**").permitAll()
+                .requestMatchers("/api/auth/**", "/ws-nids/**", "/error", "/api/agent/**", "/api/ml/**").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated()
             )

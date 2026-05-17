@@ -41,6 +41,11 @@ public class NetworkPacket {
     @Column(name = "ttl")
     private Integer ttl;
 
+    // Anomaly score from the ML service (sklearn IsolationForest decision_function).
+    // NULL while the packet is awaiting scoring. Lower (more negative) = more anomalous.
+    @Column(name = "ml_score")
+    private Double mlScore;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "source", nullable = false, length = 16)
     private DataSource source = DataSource.SYNTHETIC;

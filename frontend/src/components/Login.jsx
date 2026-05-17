@@ -1,26 +1,20 @@
 import React, { useState, useContext } from 'react';
 import { AuthContext } from '../context/AuthContext';
-import { Network, Lock, User, AlertCircle, Mail, Building } from 'lucide-react';
+import { Network, Lock, User, AlertCircle } from 'lucide-react';
 
+// Public self-registration was removed — admins create accounts via the
+// Admin Panel. This component now only handles login.
 const Login = () => {
-    const { login, register } = useContext(AuthContext);
-    const [isLoginView, setIsLoginView] = useState(true);
+    const { login } = useContext(AuthContext);
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
-    const [email, setEmail] = useState('');
-    const [organization, setOrganization] = useState('');
     const [error, setError] = useState('');
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError('');
         try {
-            if (isLoginView) {
-                await login(username, password);
-            } else {
-                await register(username, password, email, organization);
-                await login(username, password);
-            }
+            await login(username, password);
         } catch (err) {
             setError(err.response?.data?.message || err.response?.data || "Authentication failed.");
         }
@@ -37,7 +31,7 @@ const Login = () => {
                     <Network size={48} className="text-gradient" style={{ margin: '0 auto', marginBottom: '10px' }} />
                     <h2 className="text-gradient">NIDS.AI Secure Access</h2>
                     <p style={{ color: 'var(--text-muted)', fontSize: '13px', marginTop: '5px' }}>
-                        {isLoginView ? 'Login to your threat dashboard' : 'Register for network monitoring'}
+                        Login to your threat dashboard
                     </p>
                 </div>
 
@@ -59,36 +53,18 @@ const Login = () => {
                         <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} style={inputStyle} required />
                     </div>
 
-                    {!isLoginView && (
-                        <>
-                            <div style={inputRowStyle}>
-                                <Mail size={20} style={iconStyle} />
-                                <input type="email" placeholder="Email (optional)" value={email} onChange={(e) => setEmail(e.target.value)} style={inputStyle} />
-                            </div>
-                            <div style={inputRowStyle}>
-                                <Building size={20} style={iconStyle} />
-                                <input type="text" placeholder="Organization (optional)" value={organization} onChange={(e) => setOrganization(e.target.value)} style={inputStyle} />
-                            </div>
-                        </>
-                    )}
-
                     <button type="submit" style={{
                         background: 'linear-gradient(135deg, var(--accent-blue), var(--accent-purple))',
                         color: '#fff', padding: '12px', border: 'none', borderRadius: '8px',
                         cursor: 'pointer', fontWeight: 'bold', marginTop: '8px', fontSize: '14px'
                     }}>
-                        {isLoginView ? 'System Login' : 'Create Account'}
+                        System Login
                     </button>
                 </form>
 
-                <div style={{ textAlign: 'center', marginTop: '5px' }}>
-                    <button
-                        type="button"
-                        onClick={() => { setIsLoginView(!isLoginView); setError(''); }}
-                        style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', textDecoration: 'underline' }}>
-                        {isLoginView ? 'Need an account? Register' : 'Already have access? Login'}
-                    </button>
-                </div>
+                <p style={{ color: 'var(--text-muted)', fontSize: '12px', textAlign: 'center', marginTop: '5px' }}>
+                    Need an account? Contact your administrator.
+                </p>
             </div>
         </div>
     );

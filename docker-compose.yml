@@ -47,6 +47,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: nids_pass
       SPRING_JPA_HIBERNATE_DDL_AUTO: update
       NIDS_AGENT_BINARIES_DIR: /opt/nids/agents
+      NIDS_ML_TOKEN: ${NIDS_ML_TOKEN:-local-dev-ml-secret}
       TZ: Asia/Kolkata
     ports:
       - "8080:8080"
@@ -66,6 +67,24 @@ services:
       - backend
     ports:
       - "80:80"
+    networks:
+      - nids-network
+
+  # ───────────── ML Scoring Service (Isolation Forest) ─────────────
+  ml:
+    build: ./ml
+    container_name: nids-ml
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      BACKEND_URL: http://backend:8080
+      ML_TOKEN: ${NIDS_ML_TOKEN:-local-dev-ml-secret}
+      TRAIN_INTERVAL_SECONDS: 900
+      SCORE_INTERVAL_SECONDS: 60
+      ANOMALY_THRESHOLD: -0.10
+      MIN_TRAINING_SAMPLES: 200
+      TZ: Asia/Kolkata
     networks:
       - nids-network
 
