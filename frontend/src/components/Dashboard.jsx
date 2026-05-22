@@ -1,4 +1,5 @@
 import React, { useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { Activity, ShieldAlert, AlertTriangle, Cpu, Terminal, Copy, Check, Download, Wifi, WifiOff, MonitorDown, Trash2, Volume2, VolumeX, Eye, EyeOff, Radio, Play } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
@@ -101,7 +102,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
     { time: new Date().toLocaleTimeString(), text: "Status: Connection established to secure WebSocket feed.", type: "system" },
     { time: new Date().toLocaleTimeString(), text: "Type 'help' to review available command line options.", type: "system" }
   ]);
-  const consoleBottomRef = useRef(null);
+  const consoleBodyRef = useRef(null);
   const lastAlertIdRef = useRef(null);
   const [hasRecentThreat, setHasRecentThreat] = useState(false);
 
@@ -114,10 +115,23 @@ const Dashboard = ({ stats, alerts, packets }) => {
   }, [soundActive]);
 
   useEffect(() => {
-    if (consoleBottomRef.current) {
-      consoleBottomRef.current.scrollIntoView({ behavior: 'smooth' });
+    if (consoleBodyRef.current) {
+      consoleBodyRef.current.scrollTop = consoleBodyRef.current.scrollHeight;
     }
   }, [consoleLines]);
+
+  useEffect(() => {
+    if (!showAgentSetup) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setShowAgentSetup(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showAgentSetup]);
 
   // Dynamic status check for the ML model
   useEffect(() => {
@@ -298,11 +312,38 @@ const Dashboard = ({ stats, alerts, packets }) => {
     URL.revokeObjectURL(url);
   };
 
+  const totalPackets = packets.length;
+  const totalBytes = packets.reduce((acc, p) => acc + (p.length || 0), 0);
+  const anomaliesCount = packets.filter(p => p.anomaly).length;
+  const anomalyRatio = totalPackets > 0 ? ((anomaliesCount / totalPackets) * 100).toFixed(1) : '0.0';
+  const avgPacketSize = totalPackets > 0 ? Math.round(totalBytes / totalPackets) : 0;
+
+  let durationSeconds = 0;
+  if (totalPackets > 1) {
+    const firstTime = new Date(packets[0].timestamp).getTime();
+    const lastTime = new Date(packets[packets.length - 1].timestamp).getTime();
+    durationSeconds = Math.max((lastTime - firstTime) / 1000, 1);
+  } else {
+    durationSeconds = 1;
+  }
+
+  const pps = durationSeconds > 0 ? (totalPackets / durationSeconds).toFixed(1) : '0.0';
+  const bandwidthBytesPerSec = durationSeconds > 0 ? totalBytes / durationSeconds : 0;
+  let bandwidthStr = '0 B/s';
+  if (bandwidthBytesPerSec >= 1024 * 1024) {
+    bandwidthStr = `${(bandwidthBytesPerSec / (1024 * 1024)).toFixed(2)} MB/s`;
+  } else if (bandwidthBytesPerSec >= 1024) {
+    bandwidthStr = `${(bandwidthBytesPerSec / 1024).toFixed(1)} KB/s`;
+  } else {
+    bandwidthStr = `${Math.round(bandwidthBytesPerSec)} B/s`;
+  }
+
   const chartData = packets.map(p => ({
     time: new Date(p.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}),
-    size: p.length,
-    anomaly: p.anomaly ? 100 : 0 
+    normal: p.anomaly ? 0 : p.length,
+    anomaly: p.anomaly ? p.length : 0
   }));
+
 
   const handleClearData = async () => {
     if (window.confirm("Are you sure you want to clear all dummy data? This cannot be undone.")) {
@@ -388,13 +429,9 @@ const Dashboard = ({ stats, alerts, packets }) => {
       {scanlinesActive && <div className="scanlines-overlay" />}
 
       {/* ─── Deploy Agent Modal (Unchanged Pairing Logic) ─── */}
-      {showAgentSetup && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          background: 'rgba(0,0,0,0.85)', zIndex: 1000,
-          display: 'flex', alignItems: 'center', justifyContent: 'center'
-        }}>
-          <div className="hud-panel" style={{ width: '640px', padding: '30px', maxHeight: '90vh', overflowY: 'auto' }}>
+      {showAgentSetup && createPortal(
+        <div className="modal-backdrop">
+          <div className="hud-panel modal-content-panel" style={{ maxWidth: '640px', padding: '30px', maxHeight: '90vh', overflowY: 'auto' }}>
             <h3 className="text-gradient" style={{ marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '22px' }}>
               <MonitorDown size={22} /> Deploy NIDS Agent
             </h3>
@@ -550,7 +587,8 @@ const Dashboard = ({ stats, alerts, packets }) => {
               }}>Close</button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ─── Immersive Dashboard Header & HUD controls ─── */}
@@ -773,23 +811,56 @@ const Dashboard = ({ stats, alerts, packets }) => {
         <ThreatMap alerts={alerts} />
 
         {/* ─── BOTTOM ROW: Traffic Volume Chart ─── */}
-        <div className="chart-section hud-panel" style={{ gridColumn: 'span 8', height: '360px' }}>
-          <h3 style={{ marginBottom: 16, color: 'var(--text-muted)' }}>Live Traffic Volume (Bytes)</h3>
-          <ResponsiveContainer width="100%" height="90%">
-            <AreaChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+        <div className="chart-section hud-panel" style={{ gridColumn: 'span 8', height: '370px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '15px', color: 'var(--text-main)', fontWeight: 600 }}>Live Traffic Oscilloscope</h3>
+              <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Real-time packet ingestion telemetry</span>
+            </div>
+            
+            {/* Telemetry Header Grid */}
+            <div style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '9px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Ingest Rate</div>
+                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--accent-blue)' }}>{pps} <span style={{ fontSize: '9px', fontWeight: 500 }}>PPS</span></div>
+              </div>
+              <div style={{ width: '1px', height: '20px', background: 'var(--glass-border)' }} />
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '9px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Bandwidth</div>
+                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--accent-blue)' }}>{bandwidthStr}</div>
+              </div>
+              <div style={{ width: '1px', height: '20px', background: 'var(--glass-border)' }} />
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '9px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Avg Size</div>
+                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--accent-purple)' }}>{avgPacketSize} <span style={{ fontSize: '9px', fontWeight: 500 }}>B</span></div>
+              </div>
+              <div style={{ width: '1px', height: '20px', background: 'var(--glass-border)' }} />
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '9px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Anomaly Ratio</div>
+                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--accent-red)', textShadow: '0 0 8px rgba(255, 51, 102, 0.4)' }}>{anomalyRatio}%</div>
+              </div>
+            </div>
+          </div>
+          <ResponsiveContainer width="100%" height="80%">
+            <AreaChart data={chartData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
               <defs>
-                <linearGradient id="colorSize" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--accent-blue)" stopOpacity={0.8}/>
+                <linearGradient id="colorNormal" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="var(--accent-blue)" stopOpacity={0.6}/>
                   <stop offset="95%" stopColor="var(--accent-blue)" stopOpacity={0}/>
                 </linearGradient>
+                <linearGradient id="colorAnomaly" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="var(--accent-red)" stopOpacity={0.6}/>
+                  <stop offset="95%" stopColor="var(--accent-red)" stopOpacity={0}/>
+                </linearGradient>
               </defs>
-              <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={11} minTickGap={40} tickMargin={6} />
-              <YAxis stroke="var(--text-muted)" fontSize={12} width={50} tickFormatter={(val) => val >= 1000 ? `${(val/1000).toFixed(0)}k` : val} />
+              <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={10} minTickGap={40} tickMargin={6} />
+              <YAxis stroke="var(--text-muted)" fontSize={11} width={45} tickFormatter={(val) => val >= 1000 ? `${(val/1000).toFixed(0)}k` : val} />
               <Tooltip 
                 contentStyle={{background: 'var(--bg-dark)', border: '1px solid var(--glass-border)', borderRadius: 8}}
-                itemStyle={{color: 'var(--accent-blue)'}}
+                labelStyle={{color: 'var(--text-muted)'}}
               />
-              <Area type="monotone" dataKey="size" stroke="var(--accent-blue)" fillOpacity={1} fill="url(#colorSize)" isAnimationActive={false} />
+              <Area type="monotone" dataKey="normal" stroke="var(--accent-blue)" fillOpacity={1} fill="url(#colorNormal)" isAnimationActive={false} name="Normal Traffic" />
+              <Area type="monotone" dataKey="anomaly" stroke="var(--accent-red)" fillOpacity={1} fill="url(#colorAnomaly)" isAnimationActive={false} name="Anomaly Traffic" />
             </AreaChart>
           </ResponsiveContainer>
         </div>
@@ -802,14 +873,13 @@ const Dashboard = ({ stats, alerts, packets }) => {
             </span>
             <span style={{ color: 'var(--accent-green)' }}>ONLINE</span>
           </div>
-          <div className="console-body">
+          <div className="console-body" ref={consoleBodyRef}>
             {consoleLines.map((line, idx) => (
               <div key={idx} className={`console-line ${line.type || ''}`}>
                 <span style={{ color: 'rgba(255,255,255,0.2)', marginRight: 6 }}>[{line.time}]</span>
                 {line.text}
               </div>
             ))}
-            <div ref={consoleBottomRef} />
           </div>
           <form onSubmit={handleConsoleSubmit} className="console-input-row">
             <span className="console-prompt">nids@client-shell:~#</span>

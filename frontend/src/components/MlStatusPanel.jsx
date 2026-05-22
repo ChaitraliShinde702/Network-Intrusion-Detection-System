@@ -173,14 +173,7 @@ const MlStatusPanel = ({ packets = [], onBlipClick }) => {
                 onChange={handleThresholdChange}
                 onMouseUp={handleThresholdRelease}
                 onTouchEnd={handleThresholdRelease}
-                style={{
-                  width: '100%',
-                  accentColor: 'var(--accent-blue)',
-                  background: 'rgba(255,255,255,0.1)',
-                  height: 4,
-                  borderRadius: 2,
-                  cursor: 'pointer'
-                }}
+                className="hud-slider"
               />
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, color: 'var(--text-muted)', marginTop: 2, fontFamily: 'monospace' }}>
                 <span>-0.50 (Loose)</span>
@@ -203,14 +196,7 @@ const MlStatusPanel = ({ packets = [], onBlipClick }) => {
                 onChange={handleSamplesChange}
                 onMouseUp={handleSamplesRelease}
                 onTouchEnd={handleSamplesRelease}
-                style={{
-                  width: '100%',
-                  accentColor: 'var(--accent-blue)',
-                  background: 'rgba(255,255,255,0.1)',
-                  height: 4,
-                  borderRadius: 2,
-                  cursor: 'pointer'
-                }}
+                className="hud-slider"
               />
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, color: 'var(--text-muted)', marginTop: 2, fontFamily: 'monospace' }}>
                 <span>50 samples</span>

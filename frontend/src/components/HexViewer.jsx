@@ -1,6 +1,19 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 
 export default function HexViewer({ packet, onClose }) {
+  React.useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [onClose]);
+
   if (!packet) return null;
 
   const rawPayload = packet.rawPayload || '';
@@ -75,61 +88,75 @@ export default function HexViewer({ packet, onClose }) {
 
   const signatures = detectSignatures(rawPayload);
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
+  return createPortal(
+    <div className="modal-backdrop">
       {/* Modal Box */}
-      <div className="relative w-full max-w-4xl border border-emerald-500/30 bg-slate-900/95 rounded-xl shadow-2xl shadow-emerald-500/10 overflow-hidden backdrop-blur-md">
+      <div className="hud-panel modal-content-panel">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-950/40">
-          <div className="flex items-center space-x-3">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-            <h3 className="font-mono text-lg font-semibold tracking-wider text-slate-100 uppercase">
+        <div className="modal-title-bar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" style={{
+              width: '10px', height: '10px', borderRadius: '50%', backgroundColor: 'var(--accent-green)', boxShadow: '0 0 8px var(--accent-green)'
+            }} />
+            <h3 style={{
+              fontFamily: 'monospace', fontSize: '16px', fontWeight: 'bold', letterSpacing: '1px', textTransform: 'uppercase', color: 'var(--text-main)', margin: 0
+            }}>
               Packet Payload Inspector
             </h3>
           </div>
           <button 
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-100 font-mono text-sm border border-slate-700 hover:border-slate-500 px-3 py-1 rounded transition duration-200"
+            className="modal-close-btn"
           >
             [CLOSE ESC]
           </button>
         </div>
 
         {/* Metadata summary grid */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-6 border-b border-slate-800 bg-slate-950/20 font-mono text-xs text-slate-400">
-          <div>
-            <span className="text-slate-500 font-bold">PACKET ID:</span> <span className="text-emerald-400 font-semibold">#{packet.id}</span>
+        <div className="hex-info-grid">
+          <div className="hex-info-item">
+            <span className="hex-info-label">PACKET ID:</span>
+            <span className="hex-info-val" style={{ color: 'var(--accent-green)' }}>#{packet.id}</span>
           </div>
-          <div>
-            <span className="text-slate-500 font-bold">PROTOCOL:</span> <span className="text-slate-300 font-bold">{packet.protocol}</span>
+          <div className="hex-info-item">
+            <span className="hex-info-label">PROTOCOL:</span>
+            <span className="hex-info-val" style={{ color: 'var(--accent-blue)', fontWeight: 'bold' }}>{packet.protocol}</span>
           </div>
-          <div>
-            <span className="text-slate-500 font-bold">LENGTH:</span> <span className="text-slate-300">{packet.length} bytes</span>
+          <div className="hex-info-item">
+            <span className="hex-info-label">LENGTH:</span>
+            <span className="hex-info-val">{packet.length} bytes</span>
           </div>
-          <div>
-            <span className="text-slate-500 font-bold">ANOMALY STATE:</span>{' '}
-            <span className={packet.anomaly ? 'text-red-400 font-bold' : 'text-emerald-400 font-bold'}>
+          <div className="hex-info-item">
+            <span className="hex-info-label">ANOMALY:</span>
+            <span className="hex-info-val" style={{ color: packet.anomaly ? 'var(--accent-red)' : 'var(--accent-green)', fontWeight: 'bold' }}>
               {packet.anomaly ? packet.attackType || 'ANOMALY' : 'NORMAL'}
             </span>
           </div>
-          <div className="col-span-2">
-            <span className="text-slate-500 font-bold">SOURCE IP:</span> <span className="text-slate-200 font-semibold">{packet.sourceIp}:{packet.sourcePort}</span>
+          <div className="hex-info-item" style={{ gridColumn: 'span 2' }}>
+            <span className="hex-info-label">SOURCE:</span>
+            <span className="hex-info-val">{packet.sourceIp}:{packet.sourcePort}</span>
           </div>
-          <div className="col-span-2">
-            <span className="text-slate-500 font-bold">TARGET IP:</span> <span className="text-slate-200 font-semibold">{packet.destinationIp}:{packet.destinationPort}</span>
+          <div className="hex-info-item" style={{ gridColumn: 'span 2' }}>
+            <span className="hex-info-label">TARGET:</span>
+            <span className="hex-info-val">{packet.destinationIp}:{packet.destinationPort}</span>
           </div>
         </div>
 
         {/* Payload Inspection Body */}
-        <div className="p-6 space-y-4">
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', padding: '20px 0 0 0' }}>
           {/* Signatures */}
           {signatures.length > 0 && (
-            <div className="flex flex-wrap gap-2 items-center">
-              <span className="text-xs font-mono text-slate-500 font-bold">DETECTIONS:</span>
+            <div className="hex-detections-row">
+              <span style={{ color: 'rgba(255,255,255,0.4)', fontWeight: 'bold' }}>DETECTIONS:</span>
               {signatures.map((sig, idx) => (
                 <span 
                   key={idx}
-                  className={`text-[10px] font-mono font-semibold uppercase tracking-wider px-2 py-0.5 border rounded-full ${sig.color}`}
+                  className="hex-detection-badge"
+                  style={{
+                    color: sig.color.includes('red') ? 'var(--accent-red)' : (sig.color.includes('amber') ? '#ffb703' : (sig.color.includes('cyan') ? 'var(--accent-blue)' : 'var(--accent-purple)')),
+                    borderColor: sig.color.includes('red') ? 'rgba(255, 51, 102, 0.3)' : (sig.color.includes('amber') ? 'rgba(255, 183, 3, 0.3)' : (sig.color.includes('cyan') ? 'rgba(0, 229, 255, 0.3)' : 'rgba(157, 78, 221, 0.3)')),
+                    backgroundColor: sig.color.includes('red') ? 'rgba(255, 51, 102, 0.05)' : (sig.color.includes('amber') ? 'rgba(255, 183, 3, 0.05)' : (sig.color.includes('cyan') ? 'rgba(0, 229, 255, 0.05)' : 'rgba(157, 78, 221, 0.05)'))
+                  }}
                 >
                   {sig.name}
                 </span>
@@ -138,38 +165,40 @@ export default function HexViewer({ packet, onClose }) {
           )}
 
           {/* Hex scrollable region */}
-          <div className="border border-slate-800 rounded-lg bg-slate-950/70 p-4 font-mono text-[11px] leading-relaxed overflow-x-auto select-all max-h-[380px] scrollbar-thin">
+          <div className="hex-dump-panel">
             {/* Header Offset Row */}
-            <div className="flex text-slate-500 border-b border-slate-800 pb-2 mb-2 select-none font-bold">
-              <div className="w-12 flex-shrink-0">OFFSET</div>
-              <div className="w-[380px] flex-shrink-0 text-center tracking-widest">
-                00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F
+            <div className="hex-dump-header">
+              <div className="hex-dump-offset">OFFSET</div>
+              <div className="hex-dump-bytes" style={{ color: 'rgba(255,255,255,0.3)', userSelect: 'none', fontStyle: 'normal' }}>
+                <span>00 01 02 03 04 05 06 07</span>
+                <span style={{ opacity: 0.15 }}>|</span>
+                <span>08 09 0A 0B 0C 0D 0E 0F</span>
               </div>
-              <div className="flex-grow pl-6">ASCII REPRESENTATION</div>
+              <div className="hex-dump-ascii" style={{ color: 'rgba(255,255,255,0.3)', userSelect: 'none' }}>ASCII REPRESENTATION</div>
             </div>
 
             {/* Dump Rows */}
             {dumpLines.length > 0 ? (
               dumpLines.map((line, idx) => (
-                <div key={idx} className="flex group hover:bg-slate-900/60 py-0.5 px-1 rounded transition duration-150">
+                <div key={idx} className="hex-dump-row">
                   {/* Offset */}
-                  <div className="w-12 text-slate-500 group-hover:text-slate-400 select-none">
+                  <div className="hex-dump-offset">
                     {line.offset}
                   </div>
                   {/* Hex columns */}
-                  <div className="w-[380px] flex-shrink-0 text-emerald-400 font-medium tracking-wider flex justify-between font-mono">
-                    <span className="hover:text-emerald-200">{line.hex1}</span>
-                    <span className="text-slate-700 select-none">|</span>
-                    <span className="hover:text-emerald-200">{line.hex2}</span>
+                  <div className="hex-dump-bytes">
+                    <span>{line.hex1}</span>
+                    <span style={{ color: 'rgba(255,255,255,0.1)', userSelect: 'none' }}>|</span>
+                    <span>{line.hex2}</span>
                   </div>
                   {/* ASCII column */}
-                  <div className="flex-grow pl-6 text-slate-300 font-semibold group-hover:text-emerald-100 break-all font-mono">
+                  <div className="hex-dump-ascii">
                     {line.ascii}
                   </div>
                 </div>
               ))
             ) : (
-              <div className="text-center text-slate-600 py-8 select-none">
+              <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '32px 0', userSelect: 'none', fontStyle: 'italic' }}>
                 &lt; NO PAYLOAD DATA PRESENT FOR THIS PACKET &gt;
               </div>
             )}
@@ -177,11 +206,12 @@ export default function HexViewer({ packet, onClose }) {
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-6 py-4 border-t border-slate-800 bg-slate-950/30 text-[10px] font-mono text-slate-500">
+        <div className="modal-footer-bar">
           <div>SOC HUD V2.2 — DYNAMIC HEX/ASCII INSPECTOR</div>
           <div>HOVER FOR DATA ROWS • CLICK & DRAG TO COPY</div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
