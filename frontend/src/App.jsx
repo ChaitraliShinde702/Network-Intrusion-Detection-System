@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useContext, useCallback, useRef } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom';
-import { Activity, ShieldAlert, Database, Settings, LogOut, PieChart, Users, Shield } from 'lucide-react';
+import { Activity, ShieldAlert, Database, Settings, LogOut, PieChart, Users, Shield, Radar, Palette } from 'lucide-react';
 import { Client } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
 import axios from 'axios';
@@ -23,6 +23,10 @@ let toastIdCounter = 0;
 function AppLayout() {
   const [alerts, setAlerts] = useState([]);
   const [packets, setPackets] = useState([]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', 'hacker-blue');
+  }, []);
   const [stats, setStats] = useState({ totalScanned: 0, criticalAlerts: 0, highAlerts: 0 });
   const [notifications, setNotifications] = useState([]);
   const { logout, user, isAdmin } = useContext(AuthContext);
@@ -44,27 +48,34 @@ function AppLayout() {
   }, [dismissNotification]);
 
   useEffect(() => {
-    // 1. Fetch initial data via REST (will send HttpOnly cookie)
-    axios.get('/api/nids/alerts').then(res => {
-      setAlerts(res.data);
-      const crit = res.data.filter(a => a.severity === 'CRITICAL').length;
-      const high = res.data.filter(a => a.severity === 'HIGH').length;
-      setStats(prev => ({ ...prev, criticalAlerts: crit, highAlerts: high }));
-    }).catch(console.error);
+    // Rehydrate state from REST. Called on mount AND every WS (re)connect
+    // so a backend restart automatically refreshes the dashboard.
+    const refetchInitialState = () => {
+      axios.get('/api/nids/alerts').then(res => {
+        setAlerts(res.data);
+        const crit = res.data.filter(a => a.severity === 'CRITICAL').length;
+        const high = res.data.filter(a => a.severity === 'HIGH').length;
+        setStats(prev => ({ ...prev, criticalAlerts: crit, highAlerts: high }));
+      }).catch(console.error);
 
-    axios.get('/api/nids/packets').then(res => {
-        setPackets(res.data.reverse());
-        setStats(prev => ({ ...prev, totalScanned: res.data.length }));
-    }).catch(console.error);
+      axios.get('/api/nids/packets').then(res => {
+          setPackets(res.data.reverse());
+          setStats(prev => ({ ...prev, totalScanned: res.data.length }));
+      }).catch(console.error);
+    };
+
+    refetchInitialState();
 
     // 2. Connect to WebSocket
     const client = new Client({
-      webSocketFactory: () => new SockJS('http://localhost:8080/ws-nids'),
+      webSocketFactory: () => new SockJS('/ws-nids'),
       reconnectDelay: 5000,
       onConnect: () => {
         console.log("Connected to WebSocket");
+        // Refresh state on every (re)connect — covers backend restarts.
+        refetchInitialState();
 
-        client.subscribe('/topic/alerts', message => {
+        client.subscribe(`/topic/alerts/${user.username}`, message => {
           const newAlert = JSON.parse(message.body);
           setAlerts(prev => [newAlert, ...prev].slice(0, 50));
 
@@ -87,22 +98,9 @@ function AppLayout() {
           }
         });
 
-        // ═══════════════════════════════════════════════════
-        // TASK 2: Subscribe to IP block events
-        // ═══════════════════════════════════════════════════
-        client.subscribe('/topic/blocked', message => {
-          const blockEvent = JSON.parse(message.body);
-          addNotification({
-            type: 'block',
-            title: `IP ${blockEvent.ipAddress} Auto-Blocked`,
-            description: blockEvent.reason || `Blocked due to ${blockEvent.attackType}`,
-            sourceIp: blockEvent.ipAddress,
-            targetIp: null,
-            timestamp: blockEvent.blockedAt,
-          });
-        });
+        // Block events are handled globally and merged into critical alerts.
 
-        client.subscribe('/topic/traffic', message => {
+        client.subscribe(`/topic/traffic/${user.username}`, message => {
           const newPacket = JSON.parse(message.body);
           setPackets(prev => {
             const updated = [...prev, newPacket];
@@ -129,7 +127,9 @@ function AppLayout() {
       {/* Sidebar */}
       <aside className="sidebar glass-panel" style={{borderRadius: 0, borderTop: 0, borderBottom: 0, borderLeft: 0, display: 'flex', flexDirection: 'column'}}>
         <div>
-          <h1 className="text-gradient">NIDS.AI</h1>
+          <h1 className="text-gradient" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <Radar size={28} color="var(--accent-blue)" /> NIDS.AI
+          </h1>
           <p style={{fontSize: 12, color: 'var(--text-muted)', marginTop: 4}}>Network Intrusion Detection</p>
         </div>
 
@@ -165,7 +165,7 @@ function AppLayout() {
         </nav>
 
         <div style={{ marginTop: 'auto', paddingTop: '20px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '15px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '15px', padding: '0 20px' }}>
                 <div style={{
                     width: '32px', height: '32px', borderRadius: '50%',
                     background: isAdmin ? 'linear-gradient(135deg, var(--accent-blue), var(--accent-purple))' : 'rgba(255,255,255,0.1)',
@@ -180,7 +180,7 @@ function AppLayout() {
                     </div>
                 </div>
             </div>
-            <button onClick={logout} className="nav-link" style={{ width: '100%', border: 'none', background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', color: 'var(--accent-red)' }}>
+            <button onClick={logout} className="nav-link" style={{ width: '100%', border: 'none', background: 'transparent', cursor: 'pointer', display: 'flex', alignItems: 'center', color: 'var(--accent-red)', paddingLeft: '20px' }}>
                 <LogOut size={20} style={{ marginRight: '12px' }} /> Logout
             </button>
         </div>
@@ -191,7 +191,7 @@ function AppLayout() {
         <Routes>
           <Route path="/dashboard" element={<Dashboard stats={stats} alerts={alerts} packets={packets} />} />
           <Route path="/alerts" element={<AlertsFeed liveAlerts={alerts} />} />
-          <Route path="/analytics" element={<Analytics />} />
+          <Route path="/analytics" element={<Analytics liveAlerts={alerts} />} />
           <Route path="/engine" element={<EngineLogs livePackets={packets} />} />
           <Route path="/prevention" element={<BlockedIPs />} />
 

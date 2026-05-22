@@ -3,11 +3,16 @@ import axios from 'axios';
 import { Database, ChevronLeft, ChevronRight, Play, Pause } from 'lucide-react';
 
 const EngineLogs = ({ livePackets }) => {
+    // Helper to get YYYY-MM-DD matching the backend UTC timezone
+    const getLocalDateString = () => {
+        return new Date().toISOString().split('T')[0];
+    };
+
     const [packets, setPackets] = useState([]);
     const [page, setPage] = useState(0);
     const [totalPages, setTotalPages] = useState(1);
     const [totalElements, setTotalElements] = useState(0);
-    const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+    const [selectedDate, setSelectedDate] = useState(getLocalDateString());
     const [isLive, setIsLive] = useState(true);
 
     const fetchPackets = async (pageNumber) => {
@@ -22,17 +27,12 @@ const EngineLogs = ({ livePackets }) => {
     };
 
     useEffect(() => {
-        setPage(0);
-        fetchPackets(0);
-    }, [selectedDate]);
-
-    useEffect(() => {
         fetchPackets(page);
-    }, [page]);
+    }, [page, selectedDate]);
 
     // Handle incoming live websocket packets
     useEffect(() => {
-        const today = new Date().toISOString().split('T')[0];
+        const today = getLocalDateString();
         
         // If not actively streaming "live" or not viewing today's tab, ignore socket events for this view
         if (!isLive || selectedDate !== today || livePackets.length === 0) return;
@@ -97,7 +97,10 @@ const EngineLogs = ({ livePackets }) => {
                             type="date" 
                             value={selectedDate}
                             max={new Date().toISOString().split('T')[0]}
-                            onChange={(e) => setSelectedDate(e.target.value)}
+                            onChange={(e) => {
+                                setSelectedDate(e.target.value);
+                                setPage(0);
+                            }}
                             style={{ 
                                 background: 'rgba(255,255,255,0.05)', 
                                 color: '#fff', 

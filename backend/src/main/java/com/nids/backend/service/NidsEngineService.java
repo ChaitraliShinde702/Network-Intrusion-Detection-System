@@ -2,6 +2,7 @@ package com.nids.backend.service;
 
 import com.nids.backend.model.Alert;
 import com.nids.backend.model.BlockedIp;
+import com.nids.backend.model.DataSource;
 import com.nids.backend.model.DetectionRule;
 import com.nids.backend.model.NetworkPacket;
 import com.nids.backend.model.User;
@@ -96,9 +97,15 @@ public class NidsEngineService {
      */
     @Transactional
     public void evaluateIncomingPacket(NetworkPacket packet, User owner) {
+        evaluateIncomingPacket(packet, owner, DataSource.LIVE);
+    }
+
+    @Transactional
+    public void evaluateIncomingPacket(NetworkPacket packet, User owner, DataSource source) {
         packet.setTimestamp(LocalDateTime.now());
         packet.setPacketDate(LocalDate.now());
         packet.setOwner(owner);
+        packet.setSource(source);
 
         // ═══════════════════════════════════════════════════════════
         // PREVENTION MECHANISM: Drop packets from blocked IPs
@@ -117,7 +124,7 @@ public class NidsEngineService {
             packetRepository.save(packet);
 
             // Broadcast the dropped packet info for real-time visibility
-            messagingTemplate.convertAndSend("/topic/traffic", packet);
+            messagingTemplate.convertAndSend("/topic/traffic/" + owner.getUsername(), packet);
             System.out.println("[NIDS] ⛔ DROPPED packet from blocked IP: " + packet.getSourceIp());
             return; // ← PACKET DROPPED — do not process further
         }
@@ -182,29 +189,30 @@ public class NidsEngineService {
             alert.setTimestamp(LocalDateTime.now());
             alert.setAlertDate(LocalDate.now());
             alert.setOwner(owner);
+            alert.setSource(source);
 
             alertRepository.save(alert);
 
             // Broadcast the alert to connected frontend clients via WebSocket
-            messagingTemplate.convertAndSend("/topic/alerts", alert);
+            messagingTemplate.convertAndSend("/topic/alerts/" + owner.getUsername(), alert);
 
             // ═══════════════════════════════════════════════════════════
             // AUTO-BLOCK: Automatically block source IP on CRITICAL alerts
             // ═══════════════════════════════════════════════════════════
             if ("CRITICAL".equals(severity)) {
-                autoBlockIp(packet.getSourceIp(), attackType, severity, description, owner);
+                autoBlockIp(packet.getSourceIp(), attackType, severity, description, owner, source);
             }
         }
 
         // Broadcast the live packet for the traffic graph
-        messagingTemplate.convertAndSend("/topic/traffic", packet);
+        messagingTemplate.convertAndSend("/topic/traffic/" + owner.getUsername(), packet);
     }
 
     /**
      * Auto-block a source IP. Called when a CRITICAL alert fires.
      * Skips if the IP is already blocked for this user.
      */
-    private void autoBlockIp(String sourceIp, String attackType, String severity, String description, User owner) {
+    private void autoBlockIp(String sourceIp, String attackType, String severity, String description, User owner, DataSource source) {
         // Check if already blocked (avoid duplicates) — uses DB fallback
         if (isIpBlocked(sourceIp, owner)) {
             return;
@@ -218,6 +226,7 @@ public class NidsEngineService {
         blockedIp.setActive(true);
         blockedIp.setBlockedPacketCount(0);
         blockedIp.setOwner(owner);
+        blockedIp.setSource(source);
 
         blockedIpRepository.save(blockedIp);
 
@@ -236,7 +245,7 @@ public class NidsEngineService {
         blockEvent.put("attackType", attackType);
         blockEvent.put("severity", severity);
         blockEvent.put("blockedAt", blockedIp.getBlockedAt());
-        messagingTemplate.convertAndSend("/topic/blocked", blockEvent);
+        messagingTemplate.convertAndSend("/topic/blocked", (Object) blockEvent);
     }
 
     /**

@@ -38,11 +38,10 @@ public class SecurityConfig {
         http.csrf(AbstractHttpConfigurer::disable)
             .headers(headers -> headers
                 .frameOptions(frameOptions -> frameOptions.deny())
-                .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'self' http://localhost:8080 ws://localhost:8080 'unsafe-inline'"))
             )
             .cors(org.springframework.security.config.Customizer.withDefaults())
             .authorizeHttpRequests(authz -> authz
-                .requestMatchers("/api/auth/**", "/ws-nids/**", "/error", "/api/agent/**").permitAll()
+                .requestMatchers("/api/auth/**", "/ws-nids/**", "/error", "/api/agent/**", "/api/ml/**").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated()
             )

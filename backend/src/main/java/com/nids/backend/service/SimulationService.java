@@ -1,9 +1,11 @@
 package com.nids.backend.service;
 
+import com.nids.backend.model.DataSource;
 import com.nids.backend.model.NetworkPacket;
 import com.nids.backend.model.User;
 import com.nids.backend.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -12,6 +14,7 @@ import java.util.Random;
 
 @Configuration
 @EnableScheduling
+@ConditionalOnProperty(name = "nids.simulation.enabled", havingValue = "true", matchIfMissing = false)
 public class SimulationService {
 
     @Autowired
@@ -75,6 +78,6 @@ public class SimulationService {
             }
         }
 
-        engineService.evaluateIncomingPacket(packet, owner);
+        engineService.evaluateIncomingPacket(packet, owner, DataSource.SYNTHETIC);
     }
 }

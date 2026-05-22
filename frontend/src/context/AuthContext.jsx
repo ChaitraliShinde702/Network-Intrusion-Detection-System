@@ -3,7 +3,7 @@ import axios from 'axios';
 
 // Set global axios defaults for cross-origin requests
 axios.defaults.withCredentials = true;
-axios.defaults.baseURL = 'http://localhost:8080';
+axios.defaults.baseURL = import.meta.env.VITE_API_URL || '';
 
 export const AuthContext = createContext();
 
@@ -33,10 +33,6 @@ export const AuthProvider = ({ children }) => {
         return response;
     };
 
-    const register = async (username, password, email, organization) => {
-        return await axios.post('/api/auth/register', { username, password, email, organization });
-    };
-
     const logout = async () => {
         await axios.post('/api/auth/logout');
         setUser(null);
@@ -45,7 +41,7 @@ export const AuthProvider = ({ children }) => {
     const isAdmin = user?.role === 'ADMIN';
 
     return (
-        <AuthContext.Provider value={{ user, login, register, logout, loading, isAdmin }}>
+        <AuthContext.Provider value={{ user, login, logout, loading, isAdmin }}>
             {!loading && children}
         </AuthContext.Provider>
     );

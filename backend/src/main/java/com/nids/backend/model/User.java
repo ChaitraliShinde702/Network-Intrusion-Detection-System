@@ -37,6 +37,7 @@ public class User {
 
     private boolean enabled;
     private LocalDateTime createdAt;
+    private LocalDateTime agentLastSeen;
 
     @PrePersist
     protected void onCreate() {

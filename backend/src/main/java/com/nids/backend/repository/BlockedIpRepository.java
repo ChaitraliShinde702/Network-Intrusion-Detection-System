@@ -23,5 +23,8 @@ public interface BlockedIpRepository extends JpaRepository<BlockedIp, Long> {
 
     // All records (including unblocked) for audit
     List<BlockedIp> findByOwnerOrderByBlockedAtDesc(User owner);
+
+    void deleteByOwner(User owner);
+
     List<BlockedIp> findAllByOrderByBlockedAtDesc();
 }

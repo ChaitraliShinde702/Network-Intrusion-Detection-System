@@ -22,6 +22,10 @@ public class Alert {
     private String sourceIp;
     private String targetIp;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source", nullable = false, length = 16)
+    private DataSource source = DataSource.SYNTHETIC;
+
     private LocalDateTime timestamp;
 
     @Column(name = "alert_date")

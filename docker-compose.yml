@@ -1,0 +1,113 @@
+# ════════════════════════════════════════════════════════════════
+#  NIDS.AI — Docker Compose (Full Stack)
+# ════════════════════════════════════════════════════════════════
+#  Usage:
+#    docker compose up --build        (first time / after code changes)
+#    docker compose up -d             (run in background)
+#    docker compose down              (stop all services)
+#    docker compose logs -f           (follow logs)
+# ════════════════════════════════════════════════════════════════
+
+services:
+
+  # ───────────── MySQL Database ─────────────
+  db:
+    image: mysql:8.0
+    container_name: nids-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_DATABASE: nids
+      MYSQL_USER: nids_user
+      MYSQL_PASSWORD: nids_pass
+      TZ: Asia/Kolkata
+    ports:
+      - "3307:3306"           # Expose on 3307 to avoid conflicts with local MySQL
+    volumes:
+      - nids_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - nids-network
+
+  # ───────────── Spring Boot Backend ─────────────
+  backend:
+    build: ./backend
+    container_name: nids-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/nids?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Kolkata
+      SPRING_DATASOURCE_USERNAME: nids_user
+      SPRING_DATASOURCE_PASSWORD: nids_pass
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      NIDS_AGENT_BINARIES_DIR: /opt/nids/agents
+      NIDS_ML_TOKEN: ${NIDS_ML_TOKEN:-local-dev-ml-secret}
+      TZ: Asia/Kolkata
+    ports:
+      - "8080:8080"
+    volumes:
+      # Drop prebuilt agent binaries here so /api/agent/download can serve them.
+      # Expected filenames: nids-agent-windows.exe, nids-agent-macos, nids-agent-linux
+      - ./agent/dist:/opt/nids/agents:ro
+    networks:
+      - nids-network
+
+  # ───────────── React Frontend (Nginx) ─────────────
+  frontend:
+    build: ./frontend
+    container_name: nids-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+    networks:
+      - nids-network
+
+  # ───────────── ML Scoring Service (Isolation Forest) ─────────────
+  ml:
+    build: ./ml
+    container_name: nids-ml
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      BACKEND_URL: http://backend:8080
+      ML_TOKEN: ${NIDS_ML_TOKEN:-local-dev-ml-secret}
+      TRAIN_INTERVAL_SECONDS: 900
+      SCORE_INTERVAL_SECONDS: 60
+      ANOMALY_THRESHOLD: -0.10
+      MIN_TRAINING_SAMPLES: 200
+      MODEL_DIR: /var/lib/nids-ml
+      FLOW_WINDOW_SECONDS: 30
+      TZ: Asia/Kolkata
+    volumes:
+      - nids_ml_models:/var/lib/nids-ml
+    networks:
+      - nids-network
+
+  # ───────────── Python Agent (Optional — demo traffic) ─────────────
+  # Uncomment and set AGENT_API_KEY after creating a user account
+  # agent:
+  #   build: ./agent
+  #   container_name: nids-agent
+  #   restart: unless-stopped
+  #   depends_on:
+  #     - backend
+  #   command: ["--url", "http://backend:8080", "--key", "YOUR_API_KEY_HERE", "--synthetic"]
+  #   networks:
+  #     - nids-network
+
+volumes:
+  nids_mysql_data:
+  nids_ml_models:
+
+networks:
+  nids-network:
+    driver: bridge

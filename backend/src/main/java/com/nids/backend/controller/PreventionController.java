@@ -34,7 +34,12 @@ public class PreventionController {
         User user = getUser(auth);
         if (user == null) return ResponseEntity.status(401).build();
 
-        List<BlockedIp> blocked = blockedIpRepository.findByActiveTrueOrderByBlockedAtDesc();
+        List<BlockedIp> blocked;
+        if ("ADMIN".equals(user.getRole())) {
+            blocked = blockedIpRepository.findByActiveTrueOrderByBlockedAtDesc();
+        } else {
+            blocked = blockedIpRepository.findByOwnerAndActiveTrueOrderByBlockedAtDesc(user);
+        }
         return ResponseEntity.ok(blocked.stream().map(this::toMap).collect(Collectors.toList()));
     }
 
@@ -46,7 +51,12 @@ public class PreventionController {
         User user = getUser(auth);
         if (user == null) return ResponseEntity.status(401).build();
 
-        List<BlockedIp> history = blockedIpRepository.findAllByOrderByBlockedAtDesc();
+        List<BlockedIp> history;
+        if ("ADMIN".equals(user.getRole())) {
+            history = blockedIpRepository.findAllByOrderByBlockedAtDesc();
+        } else {
+            history = blockedIpRepository.findByOwnerOrderByBlockedAtDesc(user);
+        }
         return ResponseEntity.ok(history.stream().map(this::toMap).collect(Collectors.toList()));
     }
 
@@ -81,8 +91,16 @@ public class PreventionController {
         User user = getUser(auth);
         if (user == null) return ResponseEntity.status(401).build();
 
-        List<BlockedIp> activeBlocks = blockedIpRepository.findByActiveTrueOrderByBlockedAtDesc();
-        List<BlockedIp> allBlocks = blockedIpRepository.findAllByOrderByBlockedAtDesc();
+        List<BlockedIp> activeBlocks;
+        List<BlockedIp> allBlocks;
+
+        if ("ADMIN".equals(user.getRole())) {
+            activeBlocks = blockedIpRepository.findByActiveTrueOrderByBlockedAtDesc();
+            allBlocks = blockedIpRepository.findAllByOrderByBlockedAtDesc();
+        } else {
+            activeBlocks = blockedIpRepository.findByOwnerAndActiveTrueOrderByBlockedAtDesc(user);
+            allBlocks = blockedIpRepository.findByOwnerOrderByBlockedAtDesc(user);
+        }
 
         int totalDropped = activeBlocks.stream().mapToInt(BlockedIp::getBlockedPacketCount).sum();
 
