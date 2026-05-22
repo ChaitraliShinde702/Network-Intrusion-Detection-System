@@ -92,6 +92,7 @@ body {
 .text-gradient {
   background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple));
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
@@ -386,3 +387,318 @@ select option {
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
+
+/* ═══════════════════════════════════════════════════════
+   Immersive HUD UI & Cyberpunk Styles
+   ═══════════════════════════════════════════════════════ */
+
+/* CRT Scanlines Overlay */
+.scanlines-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background: linear-gradient(
+    rgba(18, 16, 16, 0) 50%, 
+    rgba(0, 0, 0, 0.25) 50%
+  ), linear-gradient(
+    90deg,
+    rgba(255, 0, 0, 0.06),
+    rgba(0, 255, 0, 0.02),
+    rgba(0, 0, 255, 0.06)
+  );
+  background-size: 100% 4px, 6px 100%;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0.4;
+}
+
+.scanlines-overlay::before {
+  content: " ";
+  display: block;
+  position: absolute;
+  top: 0; left: 0; bottom: 0; right: 0;
+  background: linear-gradient(rgba(18, 16, 16, 0) 0%, rgba(18, 16, 16, 0.15) 10%, rgba(18, 16, 16, 0) 20%);
+  animation: scanline-sweep 8s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes scanline-sweep {
+  0% { transform: translateY(-100%); }
+  100% { transform: translateY(100%); }
+}
+
+/* Glass panel corner borders / Tactical HUD look */
+.hud-panel {
+  position: relative;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+  transition: all 0.3s ease;
+}
+
+.hud-panel::before, .hud-panel::after {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-color: var(--accent-blue);
+  border-style: solid;
+  pointer-events: none;
+}
+
+/* Top-left corner */
+.hud-panel::before {
+  top: -1px;
+  left: -1px;
+  border-width: 2px 0 0 2px;
+  border-top-left-radius: 4px;
+}
+
+/* Bottom-right corner */
+.hud-panel::after {
+  bottom: -1px;
+  right: -1px;
+  border-width: 0 2px 2px 0;
+  border-bottom-right-radius: 4px;
+}
+
+.hud-panel:hover {
+  border-color: rgba(0, 229, 255, 0.25);
+  box-shadow: 0 8px 32px 0 rgba(0, 229, 255, 0.1);
+}
+
+/* Retro Command Console */
+.retro-console {
+  background: rgba(5, 9, 15, 0.95);
+  border: 1px solid rgba(0, 229, 255, 0.15);
+  border-radius: 8px;
+  font-family: 'Courier New', Courier, monospace;
+  box-shadow: inset 0 0 10px rgba(0,0,0,0.8);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.console-header {
+  background: rgba(0, 229, 255, 0.05);
+  border-bottom: 1px solid rgba(0, 229, 255, 0.15);
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--accent-blue);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.console-body {
+  padding: 12px;
+  height: 180px;
+  overflow-y: auto;
+  font-size: 12px;
+  color: var(--accent-green);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.console-line {
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.console-line.input-cmd {
+  color: var(--accent-blue);
+}
+
+.console-line.system-err {
+  color: var(--accent-red);
+}
+
+.console-line.system-warn {
+  color: #ff9900;
+}
+
+.console-input-row {
+  display: flex;
+  background: rgba(0, 0, 0, 0.4);
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  padding: 8px 12px;
+  align-items: center;
+  gap: 8px;
+}
+
+.console-prompt {
+  color: var(--accent-blue);
+  font-weight: bold;
+}
+
+.console-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--accent-green);
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 13px;
+}
+
+/* SVG Topology Styles */
+.topology-svg {
+  background: rgba(4, 7, 13, 0.6);
+  border-radius: 12px;
+  border: 1px solid var(--glass-border);
+}
+
+.node-group {
+  cursor: pointer;
+  transition: all 0.3s;
+}
+
+.node-group:hover .node-circle {
+  filter: drop-shadow(0 0 8px var(--glow-color));
+  r: 22;
+}
+
+.node-circle {
+  transition: all 0.3s;
+}
+
+.node-label {
+  font-size: 11px;
+  fill: var(--text-muted);
+  font-weight: 500;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.node-ip {
+  font-size: 9px;
+  fill: rgba(255,255,255,0.3);
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.link-line {
+  stroke-dasharray: 4, 4;
+  animation: link-dash 10s linear infinite;
+  transition: stroke 0.5s, stroke-width 0.5s;
+}
+
+@keyframes link-dash {
+  to {
+    stroke-dashoffset: -40;
+  }
+}
+
+.link-pulse {
+  animation: pulse-move 2.5s linear infinite;
+}
+
+@keyframes pulse-move {
+  0% {
+    offset-distance: 0%;
+  }
+  100% {
+    offset-distance: 100%;
+  }
+}
+
+/* Radar scanning grid */
+.radar-grid {
+  position: relative;
+  width: 100%;
+  height: 240px;
+  background: radial-gradient(circle, rgba(0, 229, 255, 0.05) 0%, transparent 75%);
+  border-radius: 50%;
+  border: 1px solid rgba(0, 229, 255, 0.1);
+  overflow: hidden;
+}
+
+.radar-sweep {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: conic-gradient(from 0deg at 50% 50%, rgba(0, 229, 255, 0.25) 0deg, rgba(0, 229, 255, 0) 90deg);
+  border-radius: 50%;
+  transform-origin: center;
+  animation: radar-spin 4s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes radar-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.radar-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(0, 229, 255, 0.05);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.radar-blip {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  animation: blip-glow 2s infinite ease-out;
+}
+
+@keyframes blip-glow {
+  0% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.5);
+    opacity: 0;
+    box-shadow: 0 0 10px var(--blip-color);
+  }
+}
+
+.radar-blip-sync {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  animation: blip-fade 4s linear infinite;
+  background-color: var(--blip-color);
+}
+
+@keyframes blip-fade {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.6);
+    filter: drop-shadow(0 0 6px var(--blip-color)) brightness(1.5);
+  }
+  8% {
+    opacity: 0.9;
+    transform: translate(-50%, -50%) scale(1.1);
+  }
+  40% {
+    opacity: 0.15;
+    transform: translate(-50%, -50%) scale(0.9);
+    filter: none;
+  }
+  100% {
+    opacity: 0.15;
+    transform: translate(-50%, -50%) scale(0.9);
+    filter: none;
+  }
+}
+

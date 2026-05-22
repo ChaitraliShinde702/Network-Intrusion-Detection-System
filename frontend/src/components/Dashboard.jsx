@@ -1,6 +1,6 @@
-import React, { useContext, useState, useEffect, useCallback } from 'react';
+import React, { useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
-import { Activity, ShieldAlert, AlertTriangle, Cpu, Terminal, Copy, Check, Download, Wifi, WifiOff, MonitorDown, Trash2 } from 'lucide-react';
+import { Activity, ShieldAlert, AlertTriangle, Cpu, Terminal, Copy, Check, Download, Wifi, WifiOff, MonitorDown, Trash2, Volume2, VolumeX, Eye, EyeOff, Radio, Play } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
 import MlStatusPanel from './MlStatusPanel';
 import axios from 'axios';
@@ -28,7 +28,7 @@ const OS_INFO = {
     filename: 'nids-agent-macos',
     runCmd: (origin, key) => `chmod +x ./nids-agent-macos\nsudo ./nids-agent-macos --url ${origin} --key ${key}`,
     install: 'Make it executable and run with sudo (raw-socket capture requires root). If Gatekeeper blocks it: System Settings → Privacy & Security → "Open Anyway".',
-    icon: '',
+    icon: '🍎',
   },
   linux: {
     label: 'Linux (Ubuntu/Debian)',
@@ -51,6 +51,41 @@ const Dashboard = ({ stats, alerts, packets }) => {
   const [pairing, setPairing] = useState(false);
   const [mlStatus, setMlStatus] = useState({ ready: false });
 
+  // Immersive UI custom states
+  const [scanlinesActive, setScanlinesActive] = useState(() => {
+    const saved = localStorage.getItem('nids_scanlines');
+    return saved !== null ? JSON.parse(saved) : true;
+  });
+  const [soundActive, setSoundActive] = useState(() => {
+    const saved = localStorage.getItem('nids_sound');
+    return saved !== null ? JSON.parse(saved) : true;
+  });
+
+  const [consoleInput, setConsoleInput] = useState('');
+  const [consoleLines, setConsoleLines] = useState([
+    { time: new Date().toLocaleTimeString(), text: "Initializing NIDS.AI Core Diagnostic Shell...", type: "system" },
+    { time: new Date().toLocaleTimeString(), text: "Status: Connection established to secure WebSocket feed.", type: "system" },
+    { time: new Date().toLocaleTimeString(), text: "Type 'help' to review available command line options.", type: "system" }
+  ]);
+  const consoleBottomRef = useRef(null);
+  const lastAlertIdRef = useRef(null);
+  const [hasRecentThreat, setHasRecentThreat] = useState(false);
+
+  useEffect(() => {
+    localStorage.setItem('nids_scanlines', JSON.stringify(scanlinesActive));
+  }, [scanlinesActive]);
+
+  useEffect(() => {
+    localStorage.setItem('nids_sound', JSON.stringify(soundActive));
+  }, [soundActive]);
+
+  useEffect(() => {
+    if (consoleBottomRef.current) {
+      consoleBottomRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [consoleLines]);
+
+  // Dynamic status check for the ML model
   useEffect(() => {
     const refresh = () => {
       axios.get('/api/ml/status').then(r => setMlStatus(r.data)).catch(() => {});
@@ -59,6 +94,115 @@ const Dashboard = ({ stats, alerts, packets }) => {
     const id = setInterval(refresh, 30000);
     return () => clearInterval(id);
   }, []);
+
+  // Web Audio synth threat alarms
+  const playThreatSound = useCallback((severity) => {
+    if (!soundActive) return;
+    try {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+      const ctx = new AudioContextClass();
+      
+      if (severity === 'CRITICAL') {
+        // High-pitched warning sweep
+        const now = ctx.currentTime;
+        const osc1 = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        const gain = ctx.createGain();
+        
+        osc1.type = 'sawtooth';
+        osc1.frequency.setValueAtTime(980, now);
+        osc1.frequency.exponentialRampToValueAtTime(110, now + 0.4);
+        
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(490, now);
+        osc2.frequency.exponentialRampToValueAtTime(55, now + 0.4);
+        
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+        
+        osc1.connect(gain);
+        osc2.connect(gain);
+        gain.connect(ctx.destination);
+        
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + 0.5);
+        osc2.stop(now + 0.5);
+      } else if (severity === 'HIGH') {
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(260, now + 0.3);
+        
+        gain.gain.setValueAtTime(0.10, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+        
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        
+        osc.start(now);
+        osc.stop(now + 0.4);
+      } else if (severity === 'SUCCESS') {
+        // Positive upward cyber chime
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(300, now);
+        osc.frequency.exponentialRampToValueAtTime(700, now + 0.2);
+        
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+        
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        
+        osc.start(now);
+        osc.stop(now + 0.3);
+      }
+    } catch (e) {
+      console.error("Audio Context initialization blocked by browser policy.", e);
+    }
+  }, [soundActive]);
+
+  // Hook alerts stream to populate interactive console and play synthesized sound alerts
+  useEffect(() => {
+    if (alerts && alerts.length > 0) {
+      const latest = alerts[0];
+      if (latest.id !== lastAlertIdRef.current) {
+        lastAlertIdRef.current = latest.id;
+        playThreatSound(latest.severity);
+        
+        const timeStr = new Date(latest.timestamp).toLocaleTimeString();
+        const msg = `[THREAT ALERT] ${latest.severity}: ${latest.description} | Route: ${latest.sourceIp} -> ${latest.targetIp}`;
+        
+        setConsoleLines(prev => [...prev, {
+          time: timeStr,
+          text: msg,
+          type: latest.severity === 'CRITICAL' ? 'system-err' : 'system-warn'
+        }].slice(-50));
+      }
+    }
+  }, [alerts, playThreatSound]);
+
+  // Track if any alert happened recently (within 12 seconds) to animate topology flashes
+  useEffect(() => {
+    if (alerts && alerts.length > 0) {
+      const latest = alerts[0];
+      const diff = Date.now() - new Date(latest.timestamp).getTime();
+      if (diff < 12000) {
+        setHasRecentThreat(true);
+        const timer = setTimeout(() => setHasRecentThreat(false), 12000 - diff);
+        return () => clearTimeout(timer);
+      }
+    }
+    setHasRecentThreat(false);
+  }, [alerts]);
 
   const submitPairCode = async (e) => {
     e?.preventDefault?.();
@@ -73,6 +217,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
         message: `Paired ${res.data.hostname || 'device'} (${res.data.os || 'unknown OS'}). The agent will start automatically.`
       });
       setPairCode('');
+      playThreatSound('SUCCESS');
     } catch (err) {
       const msg = err.response?.data?.error || err.response?.statusText || 'Invalid or expired code.';
       setPairStatus({ type: 'err', message: msg });
@@ -81,7 +226,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
     }
   };
 
-  // ─── Poll agent status every 15 seconds ───
+  // Poll agent status every 15 seconds
   const checkAgentStatus = useCallback(() => {
     if (!user?.apiKey) return;
     axios.get('/api/agent/status', { headers: { 'X-API-Key': user.apiKey } })
@@ -104,7 +249,6 @@ const Dashboard = ({ stats, alerts, packets }) => {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  // ─── Generate & download the config file ───
   const downloadConfig = () => {
     const config = {
       serverUrl: window.location.origin,
@@ -120,39 +264,103 @@ const Dashboard = ({ stats, alerts, packets }) => {
     URL.revokeObjectURL(url);
   };
 
-  // Format packet data for Recharts AreaChart
   const chartData = packets.map(p => ({
     time: new Date(p.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit', second:'2-digit'}),
     size: p.length,
     anomaly: p.anomaly ? 100 : 0 
   }));
 
-  const agentStatusDot = agentOnline ? 'var(--accent-green)' : 'var(--accent-red)';
-  const agentStatusText = agentOnline ? 'Agent Online' : 'Agent Offline';
-
   const handleClearData = async () => {
     if (window.confirm("Are you sure you want to clear all dummy data? This cannot be undone.")) {
         try {
             await axios.delete('/api/nids/data');
-            window.location.reload(); // Quick refresh to clear UI state
+            window.location.reload();
         } catch (e) {
             console.error("Failed to clear data", e);
         }
     }
   };
 
+  // Diagnostic terminal command handler
+  const handleConsoleSubmit = async (e) => {
+    e.preventDefault();
+    const rawInput = consoleInput.trim();
+    if (!rawInput) return;
+
+    const timeStr = new Date().toLocaleTimeString();
+    setConsoleLines(prev => [...prev, { time: timeStr, text: `nids@client-shell:~# ${rawInput}`, type: 'input-cmd' }]);
+    setConsoleInput('');
+
+    const args = rawInput.split(' ');
+    const command = args[0].toLowerCase();
+
+    switch (command) {
+      case 'help':
+      case '?':
+        setConsoleLines(prev => [...prev, 
+          { time: timeStr, text: "Available CLI Commands:\n  help             - Show this help list\n  clear            - Clear terminal output\n  status           - View system status telemetry\n  packets          - Print last 5 captured network packets\n  alerts           - Print last 5 security threat alerts\n  unblock <id>     - Release manual/automatic block on IP address ID", type: "system" }
+        ]);
+        break;
+      case 'clear':
+        setConsoleLines([]);
+        break;
+      case 'status':
+        setConsoleLines(prev => [...prev, 
+          { time: timeStr, text: `--- Telemetry Stats ---\n  Security Core : ACTIVE\n  Tenant ID     : ${user?.username}\n  Agent Link    : ${agentOnline ? 'ONLINE' : 'OFFLINE'}\n  ML Model      : ${mlStatus.ready ? 'ONLINE (IsolationForest)' : 'WARMING UP'}\n  Crit Threats  : ${stats.criticalAlerts}\n  High Threats  : ${stats.highAlerts}`, type: "system" }
+        ]);
+        break;
+      case 'packets':
+        if (!packets || packets.length === 0) {
+          setConsoleLines(prev => [...prev, { time: timeStr, text: "No packets scanned yet.", type: "system-warn" }]);
+        } else {
+          const list = packets.slice(-5).map(p => `  [PACKET] ${p.sourceIp} -> ${p.destinationIp} | ${p.protocol} | ${p.length} Bytes | Anomaly: ${p.anomaly}`);
+          setConsoleLines(prev => [...prev, { time: timeStr, text: `Last 5 Packets:\n${list.join('\n')}`, type: "system" }]);
+        }
+        break;
+      case 'alerts':
+        if (!alerts || alerts.length === 0) {
+          setConsoleLines(prev => [...prev, { time: timeStr, text: "No threat alerts logged.", type: "system-warn" }]);
+        } else {
+          const list = alerts.slice(0, 5).map(a => `  [ALERT] [${a.severity}] ${a.description} (Route: ${a.sourceIp} -> ${a.targetIp})`);
+          setConsoleLines(prev => [...prev, { time: timeStr, text: `Recent 5 Alerts:\n${list.join('\n')}`, type: "system-warn" }]);
+        }
+        break;
+      case 'unblock':
+        const blockId = args[1];
+        if (!blockId) {
+          setConsoleLines(prev => [...prev, { time: timeStr, text: "Error: Please specify the record ID to unblock. Usage: unblock <id>", type: "system-err" }]);
+          break;
+        }
+        try {
+          const res = await axios.patch(`/api/prevention/blocked/${blockId}/unblock`);
+          setConsoleLines(prev => [...prev, { time: timeStr, text: `[SUCCESS] ${res.data.message || 'IP unblocked.'}`, type: "system" }]);
+          playThreatSound('SUCCESS');
+        } catch (err) {
+          const msg = err.response?.data?.error || err.response?.statusText || 'Record ID not found or forbidden.';
+          setConsoleLines(prev => [...prev, { time: timeStr, text: `[ERROR] Failed to unblock ID ${blockId}: ${msg}`, type: "system-err" }]);
+        }
+        break;
+      default:
+        setConsoleLines(prev => [...prev, { time: timeStr, text: `bash: ${command}: command not recognized. Type 'help' for instructions.`, type: "system-err" }]);
+    }
+  };
+
+  const agentStatusDot = agentOnline ? 'var(--accent-green)' : 'var(--accent-red)';
+  const agentStatusText = agentOnline ? 'Agent Online' : 'Agent Offline';
+
   return (
-    <div className="animate-fade-in">
-      {/* ═══════════════════════════════════════════════════ */}
-      {/*          Deploy Agent Modal (Revamped)             */}
-      {/* ═══════════════════════════════════════════════════ */}
+    <div className="animate-fade-in" style={{ position: 'relative' }}>
+      {/* ─── Immersive CRT Scanline Filter ─── */}
+      {scanlinesActive && <div className="scanlines-overlay" />}
+
+      {/* ─── Deploy Agent Modal (Unchanged Pairing Logic) ─── */}
       {showAgentSetup && (
         <div style={{
           position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          background: 'rgba(0,0,0,0.8)', zIndex: 1000,
+          background: 'rgba(0,0,0,0.85)', zIndex: 1000,
           display: 'flex', alignItems: 'center', justifyContent: 'center'
         }}>
-          <div className="glass-panel" style={{ width: '640px', padding: '30px', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="hud-panel" style={{ width: '640px', padding: '30px', maxHeight: '90vh', overflowY: 'auto' }}>
             <h3 className="text-gradient" style={{ marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '22px' }}>
               <MonitorDown size={22} /> Deploy NIDS Agent
             </h3>
@@ -160,7 +368,6 @@ const Dashboard = ({ stats, alerts, packets }) => {
               Install the agent on any machine to capture network traffic and stream it to your dashboard. No Python required.
             </p>
 
-            {/* Agent Status Banner */}
             <div style={{
               display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 16px',
               borderRadius: '8px', marginBottom: '20px',
@@ -178,7 +385,6 @@ const Dashboard = ({ stats, alerts, packets }) => {
               )}
             </div>
 
-            {/* Step 1: Pick OS + Download Agent */}
             <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '10px', marginBottom: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
                 <span style={{
@@ -191,7 +397,6 @@ const Dashboard = ({ stats, alerts, packets }) => {
                 </h4>
               </div>
 
-              {/* OS Tabs */}
               <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
                 {Object.entries(OS_INFO).map(([key, info]) => (
                   <button key={key} onClick={() => setSelectedOs(key)} style={{
@@ -217,7 +422,6 @@ const Dashboard = ({ stats, alerts, packets }) => {
               </a>
             </div>
 
-            {/* Step 1b: Pair Device (auto-config alternative to manual config download) */}
             <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '10px', marginBottom: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
                 <span style={{
@@ -225,12 +429,12 @@ const Dashboard = ({ stats, alerts, packets }) => {
                   width: '24px', height: '24px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
                   fontWeight: 700, fontSize: '12px', color: '#fff', flexShrink: 0
                 }}>1b</span>
-                <h4 style={{ fontSize: '14px', margin: 0 }}>Pair the device (recommended — no API key copy-paste)</h4>
+                <h4 style={{ fontSize: '14px', margin: 0 }}>Pair the device (recommended)</h4>
               </div>
               <p style={{ color: 'var(--text-muted)', fontSize: '13px', marginBottom: '12px', lineHeight: 1.5 }}>
                 On the target machine, run <code style={{ color: 'var(--accent-blue)' }}>
                   {OS_INFO[selectedOs].filename} --register --url {window.location.origin}
-                </code>. The agent prints an 8-character code — enter it here and the agent will pull its API key and start automatically.
+                </code>. The agent prints an 8-character code — enter it here.
               </p>
               <form onSubmit={submitPairCode} style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                 <input
@@ -266,7 +470,6 @@ const Dashboard = ({ stats, alerts, packets }) => {
               )}
             </div>
 
-            {/* Step 2: Download Config */}
             <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '10px', marginBottom: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
                 <span style={{
@@ -289,7 +492,6 @@ const Dashboard = ({ stats, alerts, packets }) => {
               </button>
             </div>
 
-            {/* Step 3: Run */}
             <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '10px', marginBottom: '24px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
                 <span style={{
@@ -300,42 +502,12 @@ const Dashboard = ({ stats, alerts, packets }) => {
                 <h4 style={{ fontSize: '14px', margin: 0 }}>Run the Agent</h4>
               </div>
               <p style={{ color: 'var(--text-muted)', fontSize: '13px', marginBottom: '12px', lineHeight: 1.5 }}>
-                Run the agent — it will auto-read <code style={{ color: 'var(--accent-blue)' }}>nids-config.json</code> if placed alongside, or use the CLI args below.
+                Run the agent — it will auto-read <code style={{ color: 'var(--accent-blue)' }}>nids-config.json</code>.
               </p>
               <pre style={{ background: 'rgba(255,255,255,0.05)', padding: '12px', borderRadius: '8px', fontFamily: 'monospace', fontSize: '13px', color: '#ccc', margin: 0, whiteSpace: 'pre-wrap' }}>
 {OS_INFO[selectedOs].runCmd(window.location.origin, user?.apiKey || '<API_KEY>')}
               </pre>
-              <div style={{ marginTop: '10px', fontFamily: 'monospace', fontSize: '12px', color: 'var(--text-muted)' }}>
-                📁 Your folder should contain:{' '}
-                <span style={{ color: 'var(--accent-blue)' }}>{OS_INFO[selectedOs].filename}</span>
-                {' + '}
-                <span style={{ color: 'var(--accent-purple)' }}>nids-config.json</span>
-              </div>
             </div>
-
-            {/* Advanced: API Key + Manual CLI */}
-            <details style={{ marginBottom: '20px' }}>
-              <summary style={{ color: 'var(--text-muted)', fontSize: '13px', cursor: 'pointer', marginBottom: '10px' }}>
-                ⚙️ Advanced: Manual CLI / API Key
-              </summary>
-              <div style={{ background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '8px', marginTop: '8px' }}>
-                <h4 style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px' }}>Your API Key</h4>
-                <div style={{ display: 'flex', gap: '10px', marginBottom: '16px' }}>
-                  <code style={{ flex: 1, background: 'rgba(255,255,255,0.05)', padding: '10px', borderRadius: '6px', color: 'var(--accent-blue)', wordBreak: 'break-all' }}>
-                    {user?.apiKey}
-                  </code>
-                  <button onClick={copyApiKey} style={{
-                    background: 'rgba(255,255,255,0.1)', border: 'none', color: '#fff', borderRadius: '6px', padding: '0 16px', cursor: 'pointer'
-                  }}>
-                    {copied ? <Check size={18} color="#10b981" /> : <Copy size={18} />}
-                  </button>
-                </div>
-                <h4 style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '8px' }}>Run with CLI arguments</h4>
-                <code style={{ display: 'block', background: 'rgba(255,255,255,0.05)', padding: '10px', borderRadius: '6px', color: '#fff', fontSize: '13px', whiteSpace: 'pre-wrap' }}>
-                  {OS_INFO[selectedOs].runCmd(window.location.origin, user?.apiKey || '<API_KEY>')} --synthetic
-                </code>
-              </div>
-            </details>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
               <button onClick={() => setShowAgentSetup(false)} style={{
@@ -347,12 +519,36 @@ const Dashboard = ({ stats, alerts, packets }) => {
         </div>
       )}
 
+      {/* ─── Immersive Dashboard Header & HUD controls ─── */}
       <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px'}}>
         <div>
-          <h2 className="text-gradient" style={{fontSize: 28, marginBottom: 8}}>System Dashboard</h2>
-          <p style={{color: 'var(--text-muted)'}}>Real-time anomaly monitoring and threat intelligence.</p>
+          <h2 className="text-gradient" style={{fontSize: 28, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 12}}>
+             Command Center Dashboard
+          </h2>
+          <p style={{color: 'var(--text-muted)'}}>Real-time cyber telemetry analysis and neural classification.</p>
         </div>
         <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
+            {/* Immersive HUD controls */}
+            <button onClick={() => setScanlinesActive(!scanlinesActive)} style={{
+                background: scanlinesActive ? 'rgba(0, 229, 255, 0.15)' : 'rgba(255,255,255,0.05)',
+                border: `1px solid ${scanlinesActive ? 'rgba(0, 229, 255, 0.4)' : 'rgba(255,255,255,0.1)'}`,
+                color: scanlinesActive ? 'var(--accent-blue)' : 'var(--text-muted)',
+                width: '38px', height: '38px', borderRadius: '8px', cursor: 'pointer',
+                display: 'flex', alignItems: 'center', justifyContent: 'center'
+            }} title="Toggle CRT Scanline HUD overlay">
+                {scanlinesActive ? <Eye size={18} /> : <EyeOff size={18} />}
+            </button>
+
+            <button onClick={() => setSoundActive(!soundActive)} style={{
+                background: soundActive ? 'rgba(157, 78, 221, 0.15)' : 'rgba(255,255,255,0.05)',
+                border: `1px solid ${soundActive ? 'rgba(157, 78, 221, 0.4)' : 'rgba(255,255,255,0.1)'}`,
+                color: soundActive ? 'var(--accent-purple)' : 'var(--text-muted)',
+                width: '38px', height: '38px', borderRadius: '8px', cursor: 'pointer',
+                display: 'flex', alignItems: 'center', justifyContent: 'center'
+            }} title="Toggle Audio Alarms">
+                {soundActive ? <Volume2 size={18} /> : <VolumeX size={18} />}
+            </button>
+
             <button onClick={() => setShowAgentSetup(true)} style={{
                 background: 'rgba(157, 78, 221, 0.1)', border: '1px solid rgba(157, 78, 221, 0.3)',
                 color: 'var(--accent-purple)', padding: '8px 16px', borderRadius: '8px',
@@ -367,8 +563,8 @@ const Dashboard = ({ stats, alerts, packets }) => {
             }}>
                 <Trash2 size={16} /> Clear Data
             </button>
-            {/* Agent Status Indicator */}
-            <div className="glass-panel" style={{padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 8, margin: 0}}>
+            
+            <div className="hud-panel" style={{padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 8, margin: 0}}>
                 <div style={{
                   width: 8, height: 8, borderRadius: '50%',
                   background: agentStatusDot,
@@ -377,44 +573,201 @@ const Dashboard = ({ stats, alerts, packets }) => {
                 }}></div>
                 <span style={{fontSize: 14, fontWeight: 500}}>{agentStatusText}</span>
             </div>
-            <div className="glass-panel" style={{padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 8, margin: 0}}>
-                <div style={{width: 8, height: 8, borderRadius: '50%', background: 'var(--accent-green)', boxShadow: '0 0 10px var(--accent-green)'}}></div>
-                <span style={{fontSize: 14, fontWeight: 500}}>Engine Active</span>
-            </div>
         </div>
       </div>
 
       <div className="dashboard-grid">
-        {/* KPIs */}
-        <div className="kpi-card glass-panel">
+        {/* ─── KPIs ─── */}
+        <div className="kpi-card hud-panel">
           <span className="kpi-title">Total Packets Scanned</span>
           <span className="kpi-value text-gradient" style={{color: 'white'}}>{stats.totalScanned.toLocaleString()}</span>
           <Activity className="kpi-icon" size={48} color="var(--accent-blue)" />
         </div>
         
-        <div className="kpi-card glass-panel">
+        <div className="kpi-card hud-panel">
           <span className="kpi-title">Critical Threats</span>
-          <span className="kpi-value text-gradient" style={{color: 'var(--accent-red)'}}>{stats.criticalAlerts}</span>
+          <span className="kpi-value" style={{color: 'var(--accent-red)', textShadow: '0 0 10px rgba(255,51,102,0.4)'}}>{stats.criticalAlerts}</span>
           <ShieldAlert className="kpi-icon" size={48} color="var(--accent-red)" />
         </div>
 
-        <div className="kpi-card glass-panel">
+        <div className="kpi-card hud-panel">
           <span className="kpi-title">High Threats</span>
           <span className="kpi-value" style={{color: '#ff9900'}}>{stats.highAlerts}</span>
           <AlertTriangle className="kpi-icon" size={48} color="#ff9900" />
         </div>
 
-        <div className="kpi-card glass-panel">
-           <span className="kpi-title">Engine Mode</span>
+        <div className="kpi-card hud-panel">
+           <span className="kpi-title">Classifier Mode</span>
            <span className="kpi-value text-gradient" style={{fontSize: 24, marginTop: 4}}>
              {mlStatus.ready ? <>Rule + ML <br/><span style={{fontSize: 12, color: 'var(--text-muted)'}}>IsolationForest · {mlStatus.samples || 0} samples</span></> : <>Rule-Based <br/>(ML warming up)</>}
            </span>
            <Cpu className="kpi-icon" size={48} color="var(--accent-purple)" />
         </div>
 
-        {/* Chart */}
-        <div className="chart-section glass-panel">
-          <h3 style={{marginBottom: 16, color: 'var(--text-muted)'}}>Live Traffic Volume (Bytes)</h3>
+        {/* ─── CENTRAL AREA: Animated Network Topology Map ─── */}
+        <div className="hud-panel" style={{ gridColumn: 'span 8', padding: '20px', minHeight: '340px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+            <h3 style={{ margin: 0, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Radio size={16} className="animate-pulse" style={{ color: hasRecentThreat ? 'var(--accent-red)' : 'var(--accent-green)' }} />
+              Live SVG Network Topology
+            </h3>
+            <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+              {hasRecentThreat ? '⚠️ THREAT INTRUSION IDENTIFIED' : '🛡️ SYSTEM SECURE'}
+            </span>
+          </div>
+
+          <svg viewBox="0 0 600 300" className="topology-svg" width="100%" height="280">
+            {/* SVG Motion Paths */}
+            <defs>
+              <path id="path-attacker-fw" d="M 520 150 L 400 150" />
+              <path id="path-fw-sw" d="M 400 150 L 280 150" />
+              <path id="path-sw-dmz" d="M 280 150 L 280 60" />
+              <path id="path-sw-db" d="M 280 150 L 280 240" />
+              <path id="path-sw-lan" d="M 280 150 L 160 150" />
+            </defs>
+
+            {/* Connection Lines (Dash Arrays) */}
+            <path d="M 520 150 L 400 150" fill="none" stroke={hasRecentThreat ? "var(--accent-red)" : "rgba(0, 229, 255, 0.4)"} strokeWidth={2} className="link-line" />
+            <path d="M 400 150 L 280 150" fill="none" stroke={hasRecentThreat ? "var(--accent-red)" : "rgba(255, 255, 255, 0.15)"} strokeWidth={2} className="link-line" />
+            <path d="M 280 150 L 280 60" fill="none" stroke="rgba(255, 255, 255, 0.15)" strokeWidth={1.5} className="link-line" />
+            <path d="M 280 150 L 280 240" fill="none" stroke="rgba(255, 255, 255, 0.15)" strokeWidth={1.5} className="link-line" />
+            <path d="M 280 150 L 160 150" fill="none" stroke="rgba(255, 255, 255, 0.15)" strokeWidth={1.5} className="link-line" />
+
+            {/* Network Packet Flow Animations (Motion Circles) */}
+            <circle r="4" fill={hasRecentThreat ? "var(--accent-red)" : "var(--accent-green)"}>
+              <animateMotion dur="2.5s" repeatCount="indefinite">
+                <mpath href="#path-attacker-fw" />
+              </animateMotion>
+            </circle>
+            <circle r="3.5" fill={hasRecentThreat ? "var(--accent-red)" : "var(--accent-blue)"}>
+              <animateMotion dur="2s" repeatCount="indefinite" begin="0.5s">
+                <mpath href="#path-fw-sw" />
+              </animateMotion>
+            </circle>
+            <circle r="3" fill="var(--accent-blue)">
+              <animateMotion dur="3s" repeatCount="indefinite" begin="1s">
+                <mpath href="#path-sw-dmz" />
+              </animateMotion>
+            </circle>
+            <circle r="3" fill="var(--accent-blue)">
+              <animateMotion dur="3.5s" repeatCount="indefinite" begin="0.2s">
+                <mpath href="#path-sw-db" />
+              </animateMotion>
+            </circle>
+            <circle r="3" fill="var(--accent-blue)">
+              <animateMotion dur="2.8s" repeatCount="indefinite" begin="1.5s">
+                <mpath href="#path-sw-lan" />
+              </animateMotion>
+            </circle>
+
+            {/* NODES REPRESENTATION */}
+            {/* External/Attacker Node */}
+            <g className="node-group" style={{ '--glow-color': hasRecentThreat ? 'var(--accent-red)' : 'var(--accent-green)' }}>
+              <circle cx={520} cy={150} r={18} fill="rgba(10, 15, 28, 0.95)" stroke={hasRecentThreat ? 'var(--accent-red)' : 'rgba(255, 255, 255, 0.2)'} strokeWidth={2} className="node-circle" />
+              <foreignObject x={506} y={136} width={28} height={28}>
+                <div style={{ color: hasRecentThreat ? 'var(--accent-red)' : 'var(--text-muted)' }}>
+                  {hasRecentThreat ? <AlertTriangle size={20} /> : <Wifi size={20} />}
+                </div>
+              </foreignObject>
+              <text x={520} y={185} className="node-label">WAN / Agent</text>
+              <text x={520} y={198} className="node-ip">147.28.1.1</text>
+            </g>
+
+            {/* Firewall Node */}
+            <g className="node-group" style={{ '--glow-color': hasRecentThreat ? 'var(--accent-red)' : 'var(--accent-blue)' }}>
+              <circle cx={400} cy={150} r={18} fill="rgba(10, 15, 28, 0.95)" stroke={hasRecentThreat ? 'var(--accent-red)' : 'var(--accent-blue)'} strokeWidth={2} className="node-circle" />
+              <foreignObject x={386} y={136} width={28} height={28}>
+                <div style={{ color: hasRecentThreat ? 'var(--accent-red)' : 'var(--accent-blue)' }}>
+                  <ShieldAlert size={20} />
+                </div>
+              </foreignObject>
+              <text x={400} y={185} className="node-label">Firewall Core</text>
+              <text x={400} y={198} className="node-ip">ASA Gateway</text>
+            </g>
+
+            {/* Core Switch Node */}
+            <g className="node-group" style={{ '--glow-color': 'var(--accent-blue)' }}>
+              <circle cx={280} cy={150} r={18} fill="rgba(10, 15, 28, 0.95)" stroke="rgba(255, 255, 255, 0.2)" strokeWidth={2} className="node-circle" />
+              <foreignObject x={266} y={136} width={28} height={28}>
+                <div style={{ color: 'var(--accent-blue)' }}>
+                  <Activity size={20} />
+                </div>
+              </foreignObject>
+              <text x={280} y={185} className="node-label">Switch L3</text>
+              <text x={280} y={198} className="node-ip">192.168.1.1</text>
+            </g>
+
+            {/* DMZ Server Node */}
+            <g className="node-group" style={{ '--glow-color': 'var(--accent-purple)' }}>
+              <circle cx={280} cy={60} r={16} fill="rgba(10, 15, 28, 0.95)" stroke="rgba(255, 255, 255, 0.2)" strokeWidth={2} className="node-circle" />
+              <foreignObject x={266} y={46} width={28} height={28}>
+                <div style={{ color: 'var(--accent-purple)' }}>
+                  <Cpu size={20} />
+                </div>
+              </foreignObject>
+              <text x={280} y={92} className="node-label">Web DMZ</text>
+              <text x={280} y={104} className="node-ip">192.168.10.10</text>
+            </g>
+
+            {/* Database Node */}
+            <g className="node-group" style={{ '--glow-color': 'var(--accent-purple)' }}>
+              <circle cx={280} cy={240} r={16} fill="rgba(10, 15, 28, 0.95)" stroke="rgba(255, 255, 255, 0.2)" strokeWidth={2} className="node-circle" />
+              <foreignObject x={266} y={226} width={28} height={28}>
+                <div style={{ color: 'var(--accent-purple)' }}>
+                  <Download size={20} />
+                </div>
+              </foreignObject>
+              <text x={280} y={272} className="node-label">SQL DB</text>
+              <text x={280} y={284} className="node-ip">192.168.20.5</text>
+            </g>
+
+            {/* Internal LAN Client Node */}
+            <g className="node-group" style={{ '--glow-color': 'var(--accent-blue)' }}>
+              <circle cx={160} cy={150} r={16} fill="rgba(10, 15, 28, 0.95)" stroke="rgba(255, 255, 255, 0.2)" strokeWidth={2} className="node-circle" />
+              <foreignObject x={146} y={136} width={28} height={28}>
+                <div style={{ color: 'var(--accent-blue)' }}>
+                  <MonitorDown size={20} />
+                </div>
+              </foreignObject>
+              <text x={160} y={185} className="node-label">Internal LAN</text>
+              <text x={160} y={198} className="node-ip">VLAN 10</text>
+            </g>
+          </svg>
+        </div>
+
+        {/* ─── RIGHT AREA: Interactive Diagnostics CLI Shell ─── */}
+        <div className="retro-console hud-panel" style={{ gridColumn: 'span 4', height: '340px' }}>
+          <div className="console-header">
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+               <Terminal size={14} /> Diagnostic Shell v1.4.0
+            </span>
+            <span style={{ color: 'var(--accent-green)' }}>ONLINE</span>
+          </div>
+          <div className="console-body">
+            {consoleLines.map((line, idx) => (
+              <div key={idx} className={`console-line ${line.type || ''}`}>
+                <span style={{ color: 'rgba(255,255,255,0.2)', marginRight: 6 }}>[{line.time}]</span>
+                {line.text}
+              </div>
+            ))}
+            <div ref={consoleBottomRef} />
+          </div>
+          <form onSubmit={handleConsoleSubmit} className="console-input-row">
+            <span className="console-prompt">nids@client-shell:~#</span>
+            <input
+              className="console-input"
+              value={consoleInput}
+              onChange={(e) => setConsoleInput(e.target.value)}
+              placeholder="type 'help'..."
+              spellCheck={false}
+              autoComplete="off"
+            />
+          </form>
+        </div>
+
+        {/* ─── BOTTOM ROW: Traffic Volume Chart ─── */}
+        <div className="chart-section hud-panel" style={{ gridColumn: 'span 12', height: '360px' }}>
+          <h3 style={{ marginBottom: 16, color: 'var(--text-muted)' }}>Live Traffic Volume (Bytes)</h3>
           <ResponsiveContainer width="100%" height="90%">
             <AreaChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
               <defs>
@@ -434,33 +787,8 @@ const Dashboard = ({ stats, alerts, packets }) => {
           </ResponsiveContainer>
         </div>
 
-        {/* Alerts Feed */}
-        <div className="alerts-section glass-panel">
-          <h3 style={{color: 'var(--text-muted)'}}>Recent Anomalies</h3>
-          <div className="alerts-list">
-            {alerts.slice(0, 15).map((alert, idx) => (
-              <div key={idx} className={`alert-item ${alert.severity}`}>
-                <div className="alert-item-header">
-                  <span>{new Date(alert.timestamp).toLocaleTimeString()}</span>
-                  <span style={{fontWeight: 600, color: alert.severity === 'CRITICAL' ? 'var(--accent-red)' : ''}}>{alert.severity}</span>
-                </div>
-                <div className="alert-item-title">{alert.description.split("Type:")[1]}</div>
-                <div className="alert-item-desc">{alert.description.split("Type:")[0]}</div>
-                <div className="alert-item-desc" style={{marginTop: 6, fontSize: 11, background: 'rgba(0,0,0,0.2)', padding: '4px', borderRadius: '4px'}}>
-                  {alert.sourceIp} &rarr; {alert.targetIp}
-                </div>
-              </div>
-            ))}
-            {alerts.length === 0 && (
-                <div style={{textAlign: 'center', color: 'var(--text-muted)', marginTop: 40}}>
-                    No anomalies detected. System secure.
-                </div>
-            )}
-          </div>
-        </div>
-
-        {/* ML Engine Panel — full-width row */}
-        <MlStatusPanel />
+        {/* ─── ML Engine Status & Parameter Configuration Panel ─── */}
+        <MlStatusPanel packets={packets} />
 
       </div>
     </div>
@@ -468,3 +796,4 @@ const Dashboard = ({ stats, alerts, packets }) => {
 };
 
 export default Dashboard;
+
