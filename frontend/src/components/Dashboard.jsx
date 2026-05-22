@@ -3,6 +3,8 @@ import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'rec
 import { Activity, ShieldAlert, AlertTriangle, Cpu, Terminal, Copy, Check, Download, Wifi, WifiOff, MonitorDown, Trash2, Volume2, VolumeX, Eye, EyeOff, Radio, Play } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
 import MlStatusPanel from './MlStatusPanel';
+import HexViewer from './HexViewer';
+import ThreatMap from './ThreatMap';
 import axios from 'axios';
 
 // ─── OS detection helpers ─────────────────────────────────────
@@ -42,6 +44,38 @@ const OS_INFO = {
 const Dashboard = ({ stats, alerts, packets }) => {
   const { user } = useContext(AuthContext);
   const [copied, setCopied] = useState(false);
+  const [selectedPacket, setSelectedPacket] = useState(null);
+
+  const handleNodeClick = useCallback((nodeName, ipAddress) => {
+    const found = packets.find(p => p.sourceIp === ipAddress || p.destinationIp === ipAddress);
+    if (found) {
+      setSelectedPacket(found);
+    } else {
+      const mockPayloads = {
+        '147.28.1.1': 'GET /index.php?id=1%20UNION%20SELECT%20null,username,password%20FROM%20users HTTP/1.1\r\nHost: target.com\r\nUser-Agent: sqlmap/1.4.12\r\nAccept: */*\r\n\r\n',
+        '192.168.10.10': 'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: Apache/2.4.41 (Ubuntu)\r\nContent-Length: 124\r\n\r\n<html><head><title>Secure Portal</title></head><body><h1>Welcome to NIDS Web Interface</h1></body></html>',
+        '192.168.20.5': 'SELECT customer_id, first_name, last_name, credit_card FROM customer_db.payments WHERE amount > 1000;\r\n-- Response: 4 rows returned (0.01s)\r\n',
+        'VLAN 10': 'ARP Request: Who has 192.168.1.1? Tell 192.168.1.15\r\nIP protocol 6 (TCP) flags SYN on port 443\r\n',
+        'ASA Gateway': 'TCP 192.168.1.5:49152 -> 8.8.8.8:53 (DNS Query: security.nids.ai)\r\nUDP length 42 bytes\r\n',
+        '192.168.1.1': 'SSH-2.0-OpenSSH_8.2p1 Ubuntu-4ubuntu0.5\r\nConnection from 192.168.1.150 port 54322\r\nFailed password for root from 192.168.1.150 port 54322 ssh2\r\n'
+      };
+      
+      const nodePayload = mockPayloads[ipAddress] || mockPayloads[nodeName] || `SYSTEM NODE LOG [${nodeName}]\nIP Address: ${ipAddress}\nStatus: Active sniffer monitoring.\nTelemetry: 0 anomalies detected.`;
+      
+      setSelectedPacket({
+        id: `mock-${nodeName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Math.floor(Math.random() * 1000)}`,
+        protocol: ipAddress === '192.168.20.5' ? 'SQL' : (ipAddress === '192.168.10.10' ? 'HTTP' : 'TCP'),
+        length: nodePayload.length,
+        anomaly: nodeName.toLowerCase().includes('attacker') || nodeName.toLowerCase().includes('wan'),
+        attackType: nodeName.toLowerCase().includes('attacker') || nodeName.toLowerCase().includes('wan') ? 'SQL Injection' : 'Normal Traffic',
+        sourceIp: ipAddress,
+        sourcePort: 49152,
+        destinationIp: '192.168.1.1',
+        destinationPort: ipAddress === '192.168.20.5' ? 3306 : 80,
+        rawPayload: nodePayload
+      });
+    }
+  }, [packets]);
   const [showAgentSetup, setShowAgentSetup] = useState(false);
   const [agentOnline, setAgentOnline] = useState(false);
   const [agentLastSeen, setAgentLastSeen] = useState(null);
@@ -605,7 +639,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
         </div>
 
         {/* ─── CENTRAL AREA: Animated Network Topology Map ─── */}
-        <div className="hud-panel" style={{ gridColumn: 'span 8', padding: '20px', minHeight: '340px' }}>
+        <div className="hud-panel" style={{ gridColumn: 'span 6', padding: '20px', minHeight: '340px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
             <h3 style={{ margin: 0, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Radio size={16} className="animate-pulse" style={{ color: hasRecentThreat ? 'var(--accent-red)' : 'var(--accent-green)' }} />
@@ -662,7 +696,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
 
             {/* NODES REPRESENTATION */}
             {/* External/Attacker Node */}
-            <g className="node-group" style={{ '--glow-color': hasRecentThreat ? 'var(--accent-red)' : 'var(--accent-green)' }}>
+            <g className="node-group" style={{ '--glow-color': hasRecentThreat ? 'var(--accent-red)' : 'var(--accent-green)', cursor: 'pointer' }} onClick={() => handleNodeClick('WAN / Agent', '147.28.1.1')}>
               <circle cx={520} cy={150} r={18} fill="rgba(10, 15, 28, 0.95)" stroke={hasRecentThreat ? 'var(--accent-red)' : 'rgba(255, 255, 255, 0.2)'} strokeWidth={2} className="node-circle" />
               <foreignObject x={506} y={136} width={28} height={28}>
                 <div style={{ color: hasRecentThreat ? 'var(--accent-red)' : 'var(--text-muted)' }}>
@@ -674,7 +708,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
             </g>
 
             {/* Firewall Node */}
-            <g className="node-group" style={{ '--glow-color': hasRecentThreat ? 'var(--accent-red)' : 'var(--accent-blue)' }}>
+            <g className="node-group" style={{ '--glow-color': hasRecentThreat ? 'var(--accent-red)' : 'var(--accent-blue)', cursor: 'pointer' }} onClick={() => handleNodeClick('Firewall Core', 'ASA Gateway')}>
               <circle cx={400} cy={150} r={18} fill="rgba(10, 15, 28, 0.95)" stroke={hasRecentThreat ? 'var(--accent-red)' : 'var(--accent-blue)'} strokeWidth={2} className="node-circle" />
               <foreignObject x={386} y={136} width={28} height={28}>
                 <div style={{ color: hasRecentThreat ? 'var(--accent-red)' : 'var(--accent-blue)' }}>
@@ -686,7 +720,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
             </g>
 
             {/* Core Switch Node */}
-            <g className="node-group" style={{ '--glow-color': 'var(--accent-blue)' }}>
+            <g className="node-group" style={{ '--glow-color': 'var(--accent-blue)', cursor: 'pointer' }} onClick={() => handleNodeClick('Switch L3', '192.168.1.1')}>
               <circle cx={280} cy={150} r={18} fill="rgba(10, 15, 28, 0.95)" stroke="rgba(255, 255, 255, 0.2)" strokeWidth={2} className="node-circle" />
               <foreignObject x={266} y={136} width={28} height={28}>
                 <div style={{ color: 'var(--accent-blue)' }}>
@@ -698,7 +732,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
             </g>
 
             {/* DMZ Server Node */}
-            <g className="node-group" style={{ '--glow-color': 'var(--accent-purple)' }}>
+            <g className="node-group" style={{ '--glow-color': 'var(--accent-purple)', cursor: 'pointer' }} onClick={() => handleNodeClick('Web DMZ', '192.168.10.10')}>
               <circle cx={280} cy={60} r={16} fill="rgba(10, 15, 28, 0.95)" stroke="rgba(255, 255, 255, 0.2)" strokeWidth={2} className="node-circle" />
               <foreignObject x={266} y={46} width={28} height={28}>
                 <div style={{ color: 'var(--accent-purple)' }}>
@@ -710,7 +744,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
             </g>
 
             {/* Database Node */}
-            <g className="node-group" style={{ '--glow-color': 'var(--accent-purple)' }}>
+            <g className="node-group" style={{ '--glow-color': 'var(--accent-purple)', cursor: 'pointer' }} onClick={() => handleNodeClick('SQL DB', '192.168.20.5')}>
               <circle cx={280} cy={240} r={16} fill="rgba(10, 15, 28, 0.95)" stroke="rgba(255, 255, 255, 0.2)" strokeWidth={2} className="node-circle" />
               <foreignObject x={266} y={226} width={28} height={28}>
                 <div style={{ color: 'var(--accent-purple)' }}>
@@ -722,7 +756,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
             </g>
 
             {/* Internal LAN Client Node */}
-            <g className="node-group" style={{ '--glow-color': 'var(--accent-blue)' }}>
+            <g className="node-group" style={{ '--glow-color': 'var(--accent-blue)', cursor: 'pointer' }} onClick={() => handleNodeClick('Internal LAN', 'VLAN 10')}>
               <circle cx={160} cy={150} r={16} fill="rgba(10, 15, 28, 0.95)" stroke="rgba(255, 255, 255, 0.2)" strokeWidth={2} className="node-circle" />
               <foreignObject x={146} y={136} width={28} height={28}>
                 <div style={{ color: 'var(--accent-blue)' }}>
@@ -735,8 +769,33 @@ const Dashboard = ({ stats, alerts, packets }) => {
           </svg>
         </div>
 
+        {/* ─── Geolocation Cyber Threat Map ─── */}
+        <ThreatMap alerts={alerts} />
+
+        {/* ─── BOTTOM ROW: Traffic Volume Chart ─── */}
+        <div className="chart-section hud-panel" style={{ gridColumn: 'span 8', height: '360px' }}>
+          <h3 style={{ marginBottom: 16, color: 'var(--text-muted)' }}>Live Traffic Volume (Bytes)</h3>
+          <ResponsiveContainer width="100%" height="90%">
+            <AreaChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+              <defs>
+                <linearGradient id="colorSize" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="var(--accent-blue)" stopOpacity={0.8}/>
+                  <stop offset="95%" stopColor="var(--accent-blue)" stopOpacity={0}/>
+                </linearGradient>
+              </defs>
+              <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={11} minTickGap={40} tickMargin={6} />
+              <YAxis stroke="var(--text-muted)" fontSize={12} width={50} tickFormatter={(val) => val >= 1000 ? `${(val/1000).toFixed(0)}k` : val} />
+              <Tooltip 
+                contentStyle={{background: 'var(--bg-dark)', border: '1px solid var(--glass-border)', borderRadius: 8}}
+                itemStyle={{color: 'var(--accent-blue)'}}
+              />
+              <Area type="monotone" dataKey="size" stroke="var(--accent-blue)" fillOpacity={1} fill="url(#colorSize)" isAnimationActive={false} />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+
         {/* ─── RIGHT AREA: Interactive Diagnostics CLI Shell ─── */}
-        <div className="retro-console hud-panel" style={{ gridColumn: 'span 4', height: '340px' }}>
+        <div className="retro-console hud-panel" style={{ gridColumn: 'span 4', height: '360px' }}>
           <div className="console-header">
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                <Terminal size={14} /> Diagnostic Shell v1.4.0
@@ -765,32 +824,16 @@ const Dashboard = ({ stats, alerts, packets }) => {
           </form>
         </div>
 
-        {/* ─── BOTTOM ROW: Traffic Volume Chart ─── */}
-        <div className="chart-section hud-panel" style={{ gridColumn: 'span 12', height: '360px' }}>
-          <h3 style={{ marginBottom: 16, color: 'var(--text-muted)' }}>Live Traffic Volume (Bytes)</h3>
-          <ResponsiveContainer width="100%" height="90%">
-            <AreaChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-              <defs>
-                <linearGradient id="colorSize" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--accent-blue)" stopOpacity={0.8}/>
-                  <stop offset="95%" stopColor="var(--accent-blue)" stopOpacity={0}/>
-                </linearGradient>
-              </defs>
-              <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={11} minTickGap={40} tickMargin={6} />
-              <YAxis stroke="var(--text-muted)" fontSize={12} width={50} tickFormatter={(val) => val >= 1000 ? `${(val/1000).toFixed(0)}k` : val} />
-              <Tooltip 
-                contentStyle={{background: 'var(--bg-dark)', border: '1px solid var(--glass-border)', borderRadius: 8}}
-                itemStyle={{color: 'var(--accent-blue)'}}
-              />
-              <Area type="monotone" dataKey="size" stroke="var(--accent-blue)" fillOpacity={1} fill="url(#colorSize)" isAnimationActive={false} />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
-
         {/* ─── ML Engine Status & Parameter Configuration Panel ─── */}
-        <MlStatusPanel packets={packets} />
+        <MlStatusPanel packets={packets} onBlipClick={(blipId) => {
+          const packet = packets.find(p => p.id === blipId || String(p.id) === String(blipId));
+          if (packet) setSelectedPacket(packet);
+        }} />
 
       </div>
+      {selectedPacket && (
+        <HexViewer packet={selectedPacket} onClose={() => setSelectedPacket(null)} />
+      )}
     </div>
   );
 };

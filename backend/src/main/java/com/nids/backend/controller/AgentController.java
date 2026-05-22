@@ -3,6 +3,7 @@ package com.nids.backend.controller;
 import com.nids.backend.model.NetworkPacket;
 import com.nids.backend.model.User;
 import com.nids.backend.repository.UserRepository;
+import com.nids.backend.repository.BlockedIpRepository;
 import com.nids.backend.service.AgentPairingService;
 import com.nids.backend.service.NidsEngineService;
 import org.springframework.security.core.Authentication;
@@ -36,6 +37,7 @@ public class AgentController {
     private final UserRepository userRepository;
     private final NidsEngineService nidsEngineService;
     private final AgentPairingService pairingService;
+    private final BlockedIpRepository blockedIpRepository;
 
     @Value("${nids.agent.binaries.dir:/opt/nids/agents}")
     private String binariesDir;
@@ -145,7 +147,12 @@ public class AgentController {
             nidsEngineService.evaluateIncomingPacket(packet, owner);
         }
 
-        return ResponseEntity.ok(Map.of("status", "success", "processed", packets.size()));
+        List<String> blockedIps = blockedIpRepository.findByOwnerAndActiveTrueOrderByBlockedAtDesc(owner)
+            .stream()
+            .map(com.nids.backend.model.BlockedIp::getIpAddress)
+            .collect(java.util.stream.Collectors.toList());
+
+        return ResponseEntity.ok(Map.of("status", "success", "processed", packets.size(), "blockedIps", blockedIps));
     }
 
     /**
@@ -164,7 +171,12 @@ public class AgentController {
         owner.setAgentLastSeen(LocalDateTime.now());
         userRepository.save(owner);
 
-        return ResponseEntity.ok(Map.of("status", "alive"));
+        List<String> blockedIps = blockedIpRepository.findByOwnerAndActiveTrueOrderByBlockedAtDesc(owner)
+            .stream()
+            .map(com.nids.backend.model.BlockedIp::getIpAddress)
+            .collect(java.util.stream.Collectors.toList());
+
+        return ResponseEntity.ok(Map.of("status", "alive", "blockedIps", blockedIps));
     }
 
     /**

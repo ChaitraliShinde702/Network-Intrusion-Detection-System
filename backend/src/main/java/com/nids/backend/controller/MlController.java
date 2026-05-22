@@ -20,6 +20,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.springframework.security.access.prepost.PreAuthorize;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
 /**
  * Endpoints used by the standalone Python ML service (see /ml).
  *
@@ -28,7 +32,6 @@ import java.util.concurrent.atomic.AtomicReference;
  * via the {@code X-ML-Token} header. The secret is set in compose via env.
  */
 @RestController
-@RequestMapping("/api/ml")
 @RequiredArgsConstructor
 public class MlController {
 
@@ -41,6 +44,11 @@ public class MlController {
     @Value("${nids.ml.token:CHANGE_ME}")
     private String expectedToken;
 
+    // Dynamic ML configurations held in-memory
+    private final AtomicReference<Double> anomalyThreshold = new AtomicReference<>(-0.10);
+    private final AtomicInteger minTrainingSamples = new AtomicInteger(200);
+    private final AtomicBoolean forceRetrain = new AtomicBoolean(false);
+
     /** Last-reported state of the trainer; surfaced to the dashboard. */
     private final AtomicReference<Map<String, Object>> status =
         new AtomicReference<>(Map.of("ready", false, "lastTrainedAt", "never", "samples", 0));
@@ -50,21 +58,21 @@ public class MlController {
     }
 
     /** Unscored LIVE packets, oldest first, capped at 500. */
-    @GetMapping("/packets/unscored")
+    @GetMapping("/api/ml/packets/unscored")
     public ResponseEntity<?> unscored(@RequestHeader(value = "X-ML-Token", required = false) String token) {
         if (!authorized(token)) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         return ResponseEntity.ok(packetRepository.findTop500ByMlScoreIsNullAndSourceOrderByIdAsc(DataSource.LIVE));
     }
 
     /** Recently-known-normal LIVE packets, newest first. Used as the training corpus. */
-    @GetMapping("/packets/training")
+    @GetMapping("/api/ml/packets/training")
     public ResponseEntity<?> training(@RequestHeader(value = "X-ML-Token", required = false) String token) {
         if (!authorized(token)) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         return ResponseEntity.ok(packetRepository.findTop2000BySourceAndIsAnomalyFalseOrderByIdDesc(DataSource.LIVE));
     }
 
     /** Labelled SYNTHETIC packets (both classes) for the offline evaluation harness. */
-    @GetMapping("/packets/labelled")
+    @GetMapping("/api/ml/packets/labelled")
     public ResponseEntity<?> labelled(@RequestHeader(value = "X-ML-Token", required = false) String token) {
         if (!authorized(token)) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         return ResponseEntity.ok(packetRepository.findTop2000BySourceOrderByIdDesc(DataSource.SYNTHETIC));
@@ -75,7 +83,7 @@ public class MlController {
      * we also write an Alert if no rule-engine alert already exists for the
      * same source IP this minute (avoids duplicating with the rule engine).
      */
-    @PostMapping("/packets/score")
+    @PostMapping("/api/ml/packets/score")
     @Transactional
     public ResponseEntity<?> score(@RequestHeader(value = "X-ML-Token", required = false) String token,
                                    @RequestBody List<Map<String, Object>> updates) {
@@ -110,6 +118,7 @@ public class MlController {
                 alert.setAlertDate(LocalDate.now());
                 alert.setOwner(pkt.getOwner());
                 alert.setSource(pkt.getSource());
+                alert.setCountryCode(pkt.getCountryCode()); // Set country code on the alert
                 alertRepository.save(alert);
                 alerted++;
                 messagingTemplate.convertAndSend("/topic/alerts/" + pkt.getOwner().getUsername(), alert);
@@ -119,19 +128,50 @@ public class MlController {
     }
 
     /** Trainer pings this when it finishes a (re)fit. Dashboard reads /status. */
-    @PostMapping("/status")
+    @PostMapping("/api/ml/status")
     public ResponseEntity<?> reportStatus(@RequestHeader(value = "X-ML-Token", required = false) String token,
                                           @RequestBody Map<String, Object> body) {
         if (!authorized(token)) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         Map<String, Object> snapshot = new HashMap<>(body);
         snapshot.putIfAbsent("ready", true);
         status.set(snapshot);
+        forceRetrain.set(false); // Clear the forceRetrain flag automatically
         return ResponseEntity.ok().build();
     }
 
     /** Public, no-auth: dashboard widget reads this to show ML engine state. */
-    @GetMapping("/status")
+    @GetMapping("/api/ml/status")
     public ResponseEntity<?> currentStatus() {
         return ResponseEntity.ok(status.get());
+    }
+
+    /** Public, no-auth: retrieve dynamic ML config values. */
+    @GetMapping("/api/ml/config")
+    public ResponseEntity<?> getConfig() {
+        return ResponseEntity.ok(Map.of(
+            "anomalyThreshold", anomalyThreshold.get(),
+            "minTrainingSamples", minTrainingSamples.get(),
+            "forceRetrain", forceRetrain.get()
+        ));
+    }
+
+    /** Secured for administrators: update ML config parameters. */
+    @PostMapping("/api/admin/ml/config")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<?> updateConfig(@RequestBody Map<String, Object> body) {
+        if (body.containsKey("anomalyThreshold")) {
+            anomalyThreshold.set(((Number) body.get("anomalyThreshold")).doubleValue());
+        }
+        if (body.containsKey("minTrainingSamples")) {
+            minTrainingSamples.set(((Number) body.get("minTrainingSamples")).intValue());
+        }
+        if (body.containsKey("forceRetrain")) {
+            forceRetrain.set((Boolean) body.get("forceRetrain"));
+        }
+        return ResponseEntity.ok(Map.of(
+            "anomalyThreshold", anomalyThreshold.get(),
+            "minTrainingSamples", minTrainingSamples.get(),
+            "forceRetrain", forceRetrain.get()
+        ));
     }
 }

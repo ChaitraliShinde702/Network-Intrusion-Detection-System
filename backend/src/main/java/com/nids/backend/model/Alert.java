@@ -22,6 +22,9 @@ public class Alert {
     private String sourceIp;
     private String targetIp;
 
+    @Column(name = "country_code", length = 8)
+    private String countryCode;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "source", nullable = false, length = 16)
     private DataSource source = DataSource.SYNTHETIC;

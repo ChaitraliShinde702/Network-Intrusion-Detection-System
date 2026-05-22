@@ -33,6 +33,7 @@ public class BlockedIp {
 
     private LocalDateTime blockedAt;
     private LocalDateTime unblockedAt;
+    private LocalDateTime expiresAt;
 
     private int blockedPacketCount; // Counter for how many packets were dropped since block
 

@@ -27,4 +27,6 @@ public interface BlockedIpRepository extends JpaRepository<BlockedIp, Long> {
     void deleteByOwner(User owner);
 
     List<BlockedIp> findAllByOrderByBlockedAtDesc();
+
+    List<BlockedIp> findByActiveTrueAndExpiresAtBefore(java.time.LocalDateTime now);
 }

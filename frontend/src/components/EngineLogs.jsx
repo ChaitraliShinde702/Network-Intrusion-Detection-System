@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Database, ChevronLeft, ChevronRight, Play, Pause } from 'lucide-react';
+import HexViewer from './HexViewer';
 
 const EngineLogs = ({ livePackets }) => {
     // Helper to get YYYY-MM-DD matching the backend UTC timezone
@@ -14,6 +15,8 @@ const EngineLogs = ({ livePackets }) => {
     const [totalElements, setTotalElements] = useState(0);
     const [selectedDate, setSelectedDate] = useState(getLocalDateString());
     const [isLive, setIsLive] = useState(true);
+
+    const [selectedPacket, setSelectedPacket] = useState(null);
 
     const fetchPackets = async (pageNumber) => {
         try {
@@ -135,7 +138,12 @@ const EngineLogs = ({ livePackets }) => {
                                     </td>
                                 </tr>
                             ) : packets.map((p, idx) => (
-                                <tr key={p.id || idx}>
+                                <tr 
+                                    key={p.id || idx} 
+                                    onClick={() => setSelectedPacket(p)}
+                                    style={{ cursor: 'pointer' }}
+                                    title="Click to inspect raw payload hex/ASCII dump"
+                                >
                                     <td style={{ color: 'var(--text-muted)' }}>{new Date(p.timestamp).toLocaleTimeString()}</td>
                                     <td style={{ fontFamily: 'monospace' }}>{p.sourceIp}</td>
                                     <td style={{ fontFamily: 'monospace' }}>{p.destinationIp}</td>
@@ -184,6 +192,9 @@ const EngineLogs = ({ livePackets }) => {
                 </div>
 
             </div>
+            {selectedPacket && (
+                <HexViewer packet={selectedPacket} onClose={() => setSelectedPacket(null)} />
+            )}
         </div>
     );
 };
