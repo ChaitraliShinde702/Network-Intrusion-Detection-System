@@ -1,6 +1,6 @@
 import React, { useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import { ComposedChart, Line, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { Activity, ShieldAlert, AlertTriangle, Cpu, Terminal, Copy, Check, Download, Wifi, WifiOff, MonitorDown, Trash2, Volume2, VolumeX, Eye, EyeOff, Radio, Play } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
 import MlStatusPanel from './MlStatusPanel';
@@ -842,16 +842,23 @@ const Dashboard = ({ stats, alerts, packets }) => {
             </div>
           </div>
           <ResponsiveContainer width="100%" height="80%">
-            <AreaChart data={chartData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
+            <ComposedChart data={chartData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
               <defs>
-                <linearGradient id="colorNormal" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--accent-blue)" stopOpacity={0.6}/>
-                  <stop offset="95%" stopColor="var(--accent-blue)" stopOpacity={0}/>
-                </linearGradient>
-                <linearGradient id="colorAnomaly" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--accent-red)" stopOpacity={0.6}/>
-                  <stop offset="95%" stopColor="var(--accent-red)" stopOpacity={0}/>
-                </linearGradient>
+                {/* SVG neon glow filters */}
+                <filter id="glow-blue" x="-20%" y="-20%" width="140%" height="140%">
+                  <feGaussianBlur stdDeviation="3" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+                <filter id="glow-red" x="-20%" y="-20%" width="140%" height="140%">
+                  <feGaussianBlur stdDeviation="4" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
               </defs>
               <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={10} minTickGap={40} tickMargin={6} />
               <YAxis stroke="var(--text-muted)" fontSize={11} width={45} tickFormatter={(val) => val >= 1000 ? `${(val/1000).toFixed(0)}k` : val} />
@@ -859,9 +866,11 @@ const Dashboard = ({ stats, alerts, packets }) => {
                 contentStyle={{background: 'var(--bg-dark)', border: '1px solid var(--glass-border)', borderRadius: 8}}
                 labelStyle={{color: 'var(--text-muted)'}}
               />
-              <Area type="monotone" dataKey="normal" stroke="var(--accent-blue)" fillOpacity={1} fill="url(#colorNormal)" isAnimationActive={false} name="Normal Traffic" />
-              <Area type="monotone" dataKey="anomaly" stroke="var(--accent-red)" fillOpacity={1} fill="url(#colorAnomaly)" isAnimationActive={false} name="Anomaly Traffic" />
-            </AreaChart>
+              {/* ECG-style continuous normal traffic wave */}
+              <Line type="monotone" dataKey="normal" stroke="var(--accent-blue)" strokeWidth={2} dot={false} activeDot={{ r: 4, strokeWidth: 0, fill: 'var(--accent-blue)' }} filter="url(#glow-blue)" name="Normal Traffic" isAnimationActive={false} />
+              {/* Thin, glowing vertical bar spikes representing anomaly intrusions */}
+              <Bar dataKey="anomaly" fill="var(--accent-red)" barSize={3} radius={[2, 2, 0, 0]} filter="url(#glow-red)" name="Anomaly Spikes" isAnimationActive={false} />
+            </ComposedChart>
           </ResponsiveContainer>
         </div>
 

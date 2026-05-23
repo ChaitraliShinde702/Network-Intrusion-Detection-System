@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Brain, CheckCircle2, Clock, Sliders, RefreshCw } from 'lucide-react';
 import axios from 'axios';
+import RotaryKnob from './RotaryKnob';
 
 const MlStatusPanel = ({ packets = [], onBlipClick }) => {
   const [status, setStatus] = useState({ ready: false });
@@ -158,50 +159,29 @@ const MlStatusPanel = ({ packets = [], onBlipClick }) => {
               <Sliders size={12} /> Hyperparameter Tuning
             </div>
 
-            {/* Threshold Slider */}
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                <span style={{ color: 'var(--text-muted)' }}>Anomaly Decision Threshold</span>
-                <span className="font-mono text-emerald-400 font-bold">{config.anomalyThreshold.toFixed(2)}</span>
-              </div>
-              <input
-                type="range"
-                min="-0.50"
-                max="0.05"
-                step="0.01"
+            {/* Rotary Dials Deck */}
+            <div style={{ display: 'flex', gap: 32, justifyContent: 'space-around', alignItems: 'center', padding: '10px 0' }}>
+              <RotaryKnob
                 value={config.anomalyThreshold}
-                onChange={handleThresholdChange}
-                onMouseUp={handleThresholdRelease}
-                onTouchEnd={handleThresholdRelease}
-                className="hud-slider"
+                min={-0.50}
+                max={0.05}
+                step={0.01}
+                onChange={(val) => setConfig(prev => ({ ...prev, anomalyThreshold: val }))}
+                onRelease={handleThresholdRelease}
+                label="Anomaly Decision Threshold"
+                valueFormatter={(val) => val.toFixed(2)}
               />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, color: 'var(--text-muted)', marginTop: 2, fontFamily: 'monospace' }}>
-                <span>-0.50 (Loose)</span>
-                <span>0.05 (Aggressive)</span>
-              </div>
-            </div>
-
-            {/* Min Training Samples Slider */}
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                <span style={{ color: 'var(--text-muted)' }}>Min Training Samples</span>
-                <span className="font-mono text-emerald-400 font-bold">{config.minTrainingSamples}</span>
-              </div>
-              <input
-                type="range"
-                min="50"
-                max="1000"
-                step="10"
+              
+              <RotaryKnob
                 value={config.minTrainingSamples}
-                onChange={handleSamplesChange}
-                onMouseUp={handleSamplesRelease}
-                onTouchEnd={handleSamplesRelease}
-                className="hud-slider"
+                min={50}
+                max={1000}
+                step={10}
+                onChange={(val) => setConfig(prev => ({ ...prev, minTrainingSamples: val }))}
+                onRelease={handleSamplesRelease}
+                label="Min Training Samples"
+                valueFormatter={(val) => `${val}`}
               />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, color: 'var(--text-muted)', marginTop: 2, fontFamily: 'monospace' }}>
-                <span>50 samples</span>
-                <span>1000 samples</span>
-              </div>
             </div>
 
             {/* Actions */}
