@@ -47,6 +47,15 @@ public class NetworkPacket {
     @Column(name = "ml_score")
     private Double mlScore;
 
+    @Column(name = "raw_payload", length = 1024)
+    private String rawPayload;
+
+    private Double latitude;
+    private Double longitude;
+
+    @Column(name = "country_code", length = 8)
+    private String countryCode;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "source", nullable = false, length = 16)
     private DataSource source = DataSource.SYNTHETIC;

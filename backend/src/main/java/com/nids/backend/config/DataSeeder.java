@@ -46,6 +46,7 @@ public class DataSeeder implements CommandLineRunner {
         sshRule.setMinLength(1400);
         sshRule.setMaxLength(1500);
         sshRule.setSeverity("MEDIUM");
+        sshRule.setRuleAction("ALERT");
         sshRule.setEnabled(true);
         ruleRepository.save(sshRule);
 
@@ -57,6 +58,7 @@ public class DataSeeder implements CommandLineRunner {
         exfilRule.setMinLength(100000);
         exfilRule.setMaxLength(null);
         exfilRule.setSeverity("CRITICAL");
+        exfilRule.setRuleAction("ALERT");
         exfilRule.setEnabled(false);
         ruleRepository.save(exfilRule);
 
@@ -71,9 +73,23 @@ public class DataSeeder implements CommandLineRunner {
         icmpRule.setMinLength(1500);
         icmpRule.setMaxLength(null);
         icmpRule.setSeverity("MEDIUM");
+        icmpRule.setRuleAction("ALERT");
         icmpRule.setEnabled(true);
         ruleRepository.save(icmpRule);
 
-        System.out.println("[NexusShield] Seeded 3 default detection rules.");
+        DetectionRule ransomwareRule = new DetectionRule();
+        ransomwareRule.setName("Metasploit Reverse Shell / Ransomware Payload");
+        ransomwareRule.setDescription("Detect connection attempts to suspicious listening port 4444 (Metasploit default reverse shell). Immediate host IPS blocking.");
+        ransomwareRule.setProtocol("TCP");
+        ransomwareRule.setPort(4444);
+        ransomwareRule.setMinLength(null);
+        ransomwareRule.setMaxLength(null);
+        ransomwareRule.setSeverity("CRITICAL");
+        ransomwareRule.setRuleAction("BLOCK_IP");
+        ransomwareRule.setBlockDurationSeconds(120);
+        ransomwareRule.setEnabled(true);
+        ruleRepository.save(ransomwareRule);
+
+        System.out.println("[NexusShield] Seeded 4 default detection rules.");
     }
 }

@@ -1,16 +1,21 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Brain, CheckCircle2, Clock } from 'lucide-react';
+import { Brain, CheckCircle2, Clock, Sliders, RefreshCw } from 'lucide-react';
 import axios from 'axios';
+import RotaryKnob from './RotaryKnob';
 
-const MlStatusPanel = ({ packets = [] }) => {
+const MlStatusPanel = ({ packets = [], onBlipClick }) => {
   const [status, setStatus] = useState({ ready: false });
+  const [config, setConfig] = useState({ anomalyThreshold: -0.10, minTrainingSamples: 200, forceRetrain: false });
+  const [saving, setSaving] = useState(false);
+
+  const fetchStatusAndConfig = () => {
+    axios.get('/api/ml/status').then(r => setStatus(r.data || {})).catch(() => {});
+    axios.get('/api/ml/config').then(r => setConfig(r.data || {})).catch(() => {});
+  };
 
   useEffect(() => {
-    const refresh = () => {
-      axios.get('/api/ml/status').then(r => setStatus(r.data || {})).catch(() => {});
-    };
-    refresh();
-    const id = setInterval(refresh, 15000);
+    fetchStatusAndConfig();
+    const id = setInterval(fetchStatusAndConfig, 15000);
     return () => clearInterval(id);
   }, []);
 
@@ -18,24 +23,67 @@ const MlStatusPanel = ({ packets = [] }) => {
   const perOwner = status.samplesPerOwner || {};
   const ready = !!status.ready;
 
+  // Update dynamic configs on the backend
+  const saveConfig = (newConfig) => {
+    setSaving(true);
+    axios.post('/api/admin/ml/config', newConfig)
+      .then(r => {
+        setConfig(r.data || {});
+        setSaving(false);
+      })
+      .catch(() => {
+        setSaving(false);
+      });
+  };
+
+  const handleThresholdChange = (e) => {
+    const val = parseFloat(e.target.value);
+    setConfig(prev => ({ ...prev, anomalyThreshold: val }));
+  };
+
+  const handleThresholdRelease = () => {
+    saveConfig({
+      anomalyThreshold: config.anomalyThreshold,
+      minTrainingSamples: config.minTrainingSamples,
+      forceRetrain: config.forceRetrain
+    });
+  };
+
+  const handleSamplesChange = (e) => {
+    const val = parseInt(e.target.value, 10);
+    setConfig(prev => ({ ...prev, minTrainingSamples: val }));
+  };
+
+  const handleSamplesRelease = () => {
+    saveConfig({
+      anomalyThreshold: config.anomalyThreshold,
+      minTrainingSamples: config.minTrainingSamples,
+      forceRetrain: config.forceRetrain
+    });
+  };
+
+  const handleForceRetrain = () => {
+    saveConfig({
+      anomalyThreshold: config.anomalyThreshold,
+      minTrainingSamples: config.minTrainingSamples,
+      forceRetrain: true
+    });
+  };
+
   // Generate deterministic coordinates for radar plotting
   const blips = useMemo(() => {
     const generateCoords = (p, index) => {
-      // Use standard id or fallback to index to make it deterministic
       const idVal = p.id || index;
       const isAnomaly = !!(p.anomaly || p.isAnomaly);
       
-      // Deterministic seed based on id/index
       const seed = (idVal * 17 + 31) % 360;
       const angle = seed;
       
-      // Radius: normal packages cluster in center (10% to 38%), anomalies are outliers (62% to 88%)
       const rMin = isAnomaly ? 62 : 10;
       const rMax = isAnomaly ? 88 : 38;
       const radius = rMin + ((idVal * 7 + 13) % (rMax - rMin));
       
       const rad = (angle * Math.PI) / 180;
-      // center is at 50%, 50%
       const x = 50 + radius * Math.cos(rad);
       const y = 50 + radius * Math.sin(rad);
       
@@ -52,7 +100,6 @@ const MlStatusPanel = ({ packets = [] }) => {
 
     const displayPackets = [...packets];
     
-    // Seed background packets to ensure radar is alive and scanning
     if (displayPackets.length < 25) {
       const needed = 25 - displayPackets.length;
       for (let i = 0; i < needed; i++) {
@@ -70,7 +117,7 @@ const MlStatusPanel = ({ packets = [] }) => {
   }, [packets]);
 
   return (
-    <div className="glass-panel" style={{ padding: 20, gridColumn: 'span 12' }}>
+    <div className="glass-panel animate-fadeIn" style={{ padding: 20, gridColumn: 'span 12' }}>
       <div style={{ display: 'flex', flexDirection: 'row', gap: 24, flexWrap: 'wrap' }}>
         
         {/* Left Column: Metrics and Parameters */}
@@ -93,8 +140,76 @@ const MlStatusPanel = ({ packets = [] }) => {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 14 }}>
             <Metric label="Models" value={owners.length} />
             <Metric label="Total Samples" value={(status.samples || 0).toLocaleString()} />
-            <Metric label="Threshold" value={status.threshold != null ? status.threshold.toFixed(2) : '—'} />
+            <Metric label="Active Threshold" value={status.threshold != null ? status.threshold.toFixed(2) : '—'} />
             <Metric label="Feature Dim" value={status.featureDim || '—'} />
+          </div>
+
+          {/* Model tuning interface */}
+          <div style={{
+            background: 'rgba(255,255,255,0.02)',
+            border: '1px solid rgba(255,255,255,0.05)',
+            borderRadius: 8,
+            padding: 16,
+            marginBottom: 14,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: 'var(--accent-blue)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+              <Sliders size={12} /> Hyperparameter Tuning
+            </div>
+
+            {/* Rotary Dials Deck */}
+            <div style={{ display: 'flex', gap: 32, justifyContent: 'space-around', alignItems: 'center', padding: '10px 0' }}>
+              <RotaryKnob
+                value={config.anomalyThreshold}
+                min={-0.50}
+                max={0.05}
+                step={0.01}
+                onChange={(val) => setConfig(prev => ({ ...prev, anomalyThreshold: val }))}
+                onRelease={handleThresholdRelease}
+                label="Anomaly Decision Threshold"
+                valueFormatter={(val) => val.toFixed(2)}
+              />
+              
+              <RotaryKnob
+                value={config.minTrainingSamples}
+                min={50}
+                max={1000}
+                step={10}
+                onChange={(val) => setConfig(prev => ({ ...prev, minTrainingSamples: val }))}
+                onRelease={handleSamplesRelease}
+                label="Min Training Samples"
+                valueFormatter={(val) => `${val}`}
+              />
+            </div>
+
+            {/* Actions */}
+            <div style={{ display: 'flex', gap: 12, marginTop: 4 }}>
+              <button
+                onClick={handleForceRetrain}
+                disabled={config.forceRetrain || saving}
+                style={{
+                  background: 'rgba(0, 229, 255, 0.1)',
+                  border: '1px solid rgba(0, 229, 255, 0.3)',
+                  color: 'var(--accent-blue)',
+                  padding: '8px 14px',
+                  borderRadius: 6,
+                  fontSize: 12,
+                  fontWeight: 500,
+                  cursor: (config.forceRetrain || saving) ? 'not-allowed' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  transition: '0.2s',
+                  flexGrow: 1,
+                  justifyContent: 'center'
+                }}
+              >
+                <RefreshCw size={12} className={config.forceRetrain ? 'animate-spin' : ''} />
+                {config.forceRetrain ? 'Retraining Queued...' : 'Retrain Model Now'}
+              </button>
+            </div>
           </div>
 
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
@@ -144,7 +259,9 @@ const MlStatusPanel = ({ packets = [] }) => {
                   top: `${blip.y}%`,
                   '--blip-color': blip.anomaly ? 'var(--accent-red)' : 'var(--accent-blue)',
                   animationDelay: `-${(blip.angle / 360) * 4}s`,
+                  cursor: 'pointer'
                 }}
+                onClick={() => onBlipClick && onBlipClick(blip.id)}
                 title={`IP: ${blip.ip} | Protocol: ${blip.protocol} | Anomaly: ${blip.anomaly ? 'YES' : 'NO'}`}
               />
             ))}

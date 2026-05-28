@@ -35,6 +35,7 @@ public class NidsEngineService {
     private final DetectionRuleRepository ruleRepository;
     private final BlockedIpRepository blockedIpRepository;
     private final SimpMessagingTemplate messagingTemplate;
+    private final GeoIpService geoIpService;
 
     // In-memory cache of active rules — refreshed every 30 seconds
     private List<DetectionRule> cachedRules = new CopyOnWriteArrayList<>();
@@ -42,6 +43,9 @@ public class NidsEngineService {
     // In-memory cache of blocked IPs per user (userId -> Set of blocked IPs)
     // Refreshed from DB periodically to stay in sync
     private final ConcurrentHashMap<Long, Set<String>> blockedIpCache = new ConcurrentHashMap<>();
+
+    // In-memory rate limiting tracker (key is "sourceIp:ruleId" -> list of packet timestamps in milliseconds)
+    private final ConcurrentHashMap<String, List<Long>> ipPacketTimestamps = new ConcurrentHashMap<>();
 
     @PostConstruct
     public void initCache() {
@@ -107,6 +111,12 @@ public class NidsEngineService {
         packet.setOwner(owner);
         packet.setSource(source);
 
+        // Resolve geographic coordinates
+        GeoIpService.GeoInfo geo = geoIpService.resolve(packet.getSourceIp());
+        packet.setLatitude(geo.getLatitude());
+        packet.setLongitude(geo.getLongitude());
+        packet.setCountryCode(geo.getCountryCode());
+
         // ═══════════════════════════════════════════════════════════
         // PREVENTION MECHANISM: Drop packets from blocked IPs
         // ═══════════════════════════════════════════════════════════
@@ -134,6 +144,7 @@ public class NidsEngineService {
         String attackType = "Normal";
         String severity = "LOW";
         String description = "";
+        DetectionRule matchedRule = null;
 
         for (DetectionRule rule : cachedRules) {
             boolean matches = true;
@@ -166,13 +177,39 @@ public class NidsEngineService {
                 }
             }
 
+            // Check rate limiting if configured
+            if (matches && rule.getRateLimitCount() != null && rule.getRateLimitWindowSeconds() != null) {
+                long nowMs = System.currentTimeMillis();
+                String key = packet.getSourceIp() + ":" + rule.getId();
+                List<Long> timestamps = ipPacketTimestamps.computeIfAbsent(key, k -> new CopyOnWriteArrayList<>());
+                timestamps.add(nowMs);
+                long windowMs = rule.getRateLimitWindowSeconds() * 1000L;
+                timestamps.removeIf(t -> t < (nowMs - windowMs));
+                if (timestamps.size() <= rule.getRateLimitCount()) {
+                    matches = false; // Threshold not exceeded
+                }
+            }
+
             if (matches) {
                 isAnomaly = true;
                 attackType = rule.getName();
                 severity = rule.getSeverity();
                 description = rule.getDescription();
+                matchedRule = rule;
                 break; // First matching rule wins
             }
+        }
+
+        String action = matchedRule != null ? matchedRule.getRuleAction() : "ALERT";
+        if (matchedRule != null && "DROP".equalsIgnoreCase(action)) {
+            packet.setAnomaly(true);
+            packet.setAttackType(matchedRule.getName() + " (DROPPED)");
+            packetRepository.save(packet);
+
+            // Broadcast the dropped packet for real-time visibility in traffic graph
+            messagingTemplate.convertAndSend("/topic/traffic/" + owner.getUsername(), packet);
+            System.out.println("[NIDS] ⛔ DROPPED packet by rule match (" + matchedRule.getName() + "): " + packet.getSourceIp());
+            return; // Stop processing: Packet dropped
         }
 
         packet.setAnomaly(isAnomaly);
@@ -190,17 +227,18 @@ public class NidsEngineService {
             alert.setAlertDate(LocalDate.now());
             alert.setOwner(owner);
             alert.setSource(source);
+            alert.setCountryCode(geo.getCountryCode());
 
             alertRepository.save(alert);
 
             // Broadcast the alert to connected frontend clients via WebSocket
             messagingTemplate.convertAndSend("/topic/alerts/" + owner.getUsername(), alert);
 
-            // ═══════════════════════════════════════════════════════════
-            // AUTO-BLOCK: Automatically block source IP on CRITICAL alerts
-            // ═══════════════════════════════════════════════════════════
-            if ("CRITICAL".equals(severity)) {
-                autoBlockIp(packet.getSourceIp(), attackType, severity, description, owner, source);
+            // Handle auto-blocking based on rule action or CRITICAL severity fallback
+            if (matchedRule != null && "BLOCK_IP".equalsIgnoreCase(action)) {
+                autoBlockIp(packet.getSourceIp(), attackType, severity, description, matchedRule.getBlockDurationSeconds(), owner, source);
+            } else if ("CRITICAL".equals(severity)) {
+                autoBlockIp(packet.getSourceIp(), attackType, severity, description, 0, owner, source);
             }
         }
 
@@ -209,10 +247,10 @@ public class NidsEngineService {
     }
 
     /**
-     * Auto-block a source IP. Called when a CRITICAL alert fires.
+     * Auto-block a source IP. Called when a rule triggers block action or a CRITICAL alert fires.
      * Skips if the IP is already blocked for this user.
      */
-    private void autoBlockIp(String sourceIp, String attackType, String severity, String description, User owner, DataSource source) {
+    private void autoBlockIp(String sourceIp, String attackType, String severity, String description, Integer durationSeconds, User owner, DataSource source) {
         // Check if already blocked (avoid duplicates) — uses DB fallback
         if (isIpBlocked(sourceIp, owner)) {
             return;
@@ -220,7 +258,15 @@ public class NidsEngineService {
 
         BlockedIp blockedIp = new BlockedIp();
         blockedIp.setIpAddress(sourceIp);
-        blockedIp.setReason("Auto-blocked: " + description + " (" + attackType + ")");
+        
+        String desc = description != null ? description : "";
+        if (durationSeconds != null && durationSeconds > 0) {
+            blockedIp.setExpiresAt(LocalDateTime.now().plusSeconds(durationSeconds));
+            blockedIp.setReason("Auto-blocked (" + durationSeconds + "s): " + desc + " (" + attackType + ")");
+        } else {
+            blockedIp.setReason("Auto-blocked (Permanent): " + desc + " (" + attackType + ")");
+        }
+        
         blockedIp.setSeverity(severity);
         blockedIp.setAttackType(attackType);
         blockedIp.setActive(true);
@@ -235,7 +281,7 @@ public class NidsEngineService {
             .computeIfAbsent(owner.getId(), k -> ConcurrentHashMap.newKeySet())
             .add(sourceIp);
 
-        System.out.println("[NIDS] 🛡️ AUTO-BLOCKED IP: " + sourceIp + " | Reason: " + attackType);
+        System.out.println("[NIDS] 🛡️ AUTO-BLOCKED IP: " + sourceIp + " | Reason: " + attackType + (durationSeconds != null && durationSeconds > 0 ? " for " + durationSeconds + "s" : " permanently"));
 
         // Broadcast the block event to frontend via WebSocket
         Map<String, Object> blockEvent = new HashMap<>();
@@ -245,6 +291,8 @@ public class NidsEngineService {
         blockEvent.put("attackType", attackType);
         blockEvent.put("severity", severity);
         blockEvent.put("blockedAt", blockedIp.getBlockedAt());
+        blockEvent.put("expiresAt", blockedIp.getExpiresAt());
+        blockEvent.put("active", true);
         messagingTemplate.convertAndSend("/topic/blocked", (Object) blockEvent);
     }
 
@@ -268,8 +316,58 @@ public class NidsEngineService {
                 }
 
                 System.out.println("[NIDS] ✅ UNBLOCKED IP: " + blocked.getIpAddress());
+
+                // Broadcast unblock event to frontend via WebSocket
+                Map<String, Object> unblockEvent = new HashMap<>();
+                unblockEvent.put("id", blocked.getId());
+                unblockEvent.put("ipAddress", blocked.getIpAddress());
+                unblockEvent.put("reason", blocked.getReason());
+                unblockEvent.put("active", false);
+                unblockEvent.put("unblockedAt", blocked.getUnblockedAt());
+                messagingTemplate.convertAndSend("/topic/unblocked", (Object) unblockEvent);
+
                 return true;
             })
             .orElse(false);
+    }
+
+    /**
+     * Background scheduler running every 10 seconds to automatically unblock expired IP addresses.
+     */
+    @Scheduled(fixedRate = 10000)
+    @Transactional
+    public void expireBlockedIps() {
+        try {
+            LocalDateTime now = LocalDateTime.now();
+            List<BlockedIp> expired = blockedIpRepository.findByActiveTrueAndExpiresAtBefore(now);
+            if (expired.isEmpty()) return;
+
+            for (BlockedIp blocked : expired) {
+                blocked.setActive(false);
+                blocked.setUnblockedAt(now);
+                blockedIpRepository.save(blocked);
+
+                // Remove from in-memory cache
+                if (blocked.getOwner() != null) {
+                    Set<String> userBlocked = blockedIpCache.get(blocked.getOwner().getId());
+                    if (userBlocked != null) {
+                        userBlocked.remove(blocked.getIpAddress());
+                    }
+                }
+
+                System.out.println("[NIDS] ⏳ EXPIRED block for IP: " + blocked.getIpAddress());
+
+                // Broadcast the unblock event to frontend via WebSocket
+                Map<String, Object> unblockEvent = new HashMap<>();
+                unblockEvent.put("id", blocked.getId());
+                unblockEvent.put("ipAddress", blocked.getIpAddress());
+                unblockEvent.put("reason", blocked.getReason());
+                unblockEvent.put("active", false);
+                unblockEvent.put("unblockedAt", blocked.getUnblockedAt());
+                messagingTemplate.convertAndSend("/topic/unblocked", (Object) unblockEvent);
+            }
+        } catch (Exception e) {
+            System.err.println("[NIDS] Failed to process expired blocks: " + e.getMessage());
+        }
     }
 }

@@ -271,6 +271,8 @@ class NidsAgent:
         self.iface = iface
         self.packet_queue = queue.Queue()
         self.is_running = True
+        self.blocked_ips = set()
+        self.blocked_ips_lock = threading.Lock()
         
         # Batching settings
         self.max_batch_size = 50
@@ -278,7 +280,7 @@ class NidsAgent:
         self.last_flush_time = time.time()
 
         # Heartbeat settings
-        self.heartbeat_interval = 30  # seconds
+        self.heartbeat_interval = 5  # seconds
 
         # Update check settings (6 hours; first check 60s after launch).
         self.update_check_interval = 6 * 60 * 60
@@ -308,6 +310,18 @@ class NidsAgent:
             iface_label = self.iface if self.iface else "auto-detect"
             print(f"[*] Starting packet capture on interface: {iface_label}", flush=True)
 
+    def _update_blocked_ips(self, blocked_ips_list):
+        new_blocked = set(blocked_ips_list)
+        with self.blocked_ips_lock:
+            if new_blocked != self.blocked_ips:
+                added = new_blocked - self.blocked_ips
+                removed = self.blocked_ips - new_blocked
+                if added:
+                    print(f"[*] Local Firewall Rule Sync: BLOCKED IPs added: {list(added)}", flush=True)
+                if removed:
+                    print(f"[*] Local Firewall Rule Sync: BLOCKED IPs removed: {list(removed)}", flush=True)
+                self.blocked_ips = new_blocked
+
     def _update_loop(self):
         """Periodically check the server's binary hash; download + restart on mismatch."""
         time.sleep(self.update_check_initial_delay)
@@ -334,6 +348,9 @@ class NidsAgent:
                 response = requests.post(url, headers=headers, timeout=5)
                 if response.status_code == 200:
                     print("[♥] Heartbeat sent.", flush=True)
+                    data = response.json()
+                    if "blockedIps" in data:
+                        self._update_blocked_ips(data["blockedIps"])
                 elif response.status_code == 401:
                     print("[-] Heartbeat failed: Invalid API key.", flush=True)
             except requests.exceptions.RequestException:
@@ -348,6 +365,16 @@ class NidsAgent:
             return
 
         ip_layer = packet[IP]
+
+        # Check local IPS firewall block
+        with self.blocked_ips_lock:
+            is_blocked = ip_layer.src in self.blocked_ips or ip_layer.dst in self.blocked_ips
+            blocked_ip = ip_layer.src if ip_layer.src in self.blocked_ips else ip_layer.dst
+        
+        if is_blocked:
+            print(f"[🛡️ FIREWALL] Local packet dropped from/to blocked IP: {blocked_ip} (active local IPS block)", flush=True)
+            return
+
         # Clamp length to wire-MTU — see WIRE_MAX_LENGTH note.
         length = min(len(packet), WIRE_MAX_LENGTH)
         ttl = int(ip_layer.ttl) if hasattr(ip_layer, "ttl") else None
@@ -434,6 +461,9 @@ class NidsAgent:
             response = requests.post(url, json=batch, headers=headers, timeout=5)
             if response.status_code == 200:
                 print(f"[+] Successfully sent batch of {len(batch)} packets.", flush=True)
+                data = response.json()
+                if "blockedIps" in data:
+                    self._update_blocked_ips(data["blockedIps"])
             elif response.status_code == 401:
                 print("[-] Error: Unauthorized. Please check your API key.", flush=True)
                 self.is_running = False
@@ -484,13 +514,15 @@ class NidsAgent:
                     dst_port = random.randint(1, 1000)
                     length = random.randint(40, 1500)
                 else:
-                    anomaly_type = random.randint(0, 2)
+                    anomaly_type = random.randint(0, 3)
                     if anomaly_type == 0:
                         protocol, dst_port, length = "TCP", 22, 800
                     elif anomaly_type == 1:
                         protocol, dst_port, length = "TCP", 443, 70000
-                    else:
+                    elif anomaly_type == 2:
                         protocol, dst_port, length = "ICMP", 0, 1500
+                    else:
+                        protocol, dst_port, length = "TCP", 4444, 500  # Metasploit Reverse Shell
                     src_port = random.randint(1024, 60000)
 
                 pkt_data = {
@@ -502,9 +534,18 @@ class NidsAgent:
                     "length": length
                 }
                 
-                self.packet_queue.put(pkt_data)
-                # Sleep to simulate network speed (e.g. 1 packet every 10 seconds)
-                time.sleep(10)
+                # Check local IPS firewall block
+                with self.blocked_ips_lock:
+                    is_blocked = src_ip in self.blocked_ips or dst_ip in self.blocked_ips
+                    blocked_ip = src_ip if src_ip in self.blocked_ips else dst_ip
+                
+                if is_blocked:
+                    print(f"[🛡️ FIREWALL] Local packet dropped from/to blocked IP: {blocked_ip} (active local IPS block)", flush=True)
+                else:
+                    self.packet_queue.put(pkt_data)
+                
+                # Sleep to simulate network speed (e.g. 1 packet every 2 seconds)
+                time.sleep(2)
                 
         except KeyboardInterrupt:
             self._shutdown()

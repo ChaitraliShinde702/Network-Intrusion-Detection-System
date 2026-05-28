@@ -240,50 +240,71 @@ def _group_by_owner(samples):
 
 
 def trainer_loop(registry):
+    last_train_time = 0
     while True:
         try:
-            samples = get_with_retry(f"{BACKEND_URL}/api/ml/packets/training") or []
-            buckets = _group_by_owner(samples)
-            total_owners_trained = 0
-            for owner, owner_samples in buckets.items():
-                if len(owner_samples) < MIN_TRAINING_SAMPLES:
-                    print(f"[ml] owner={owner} only {len(owner_samples)} samples, need >={MIN_TRAINING_SAMPLES}",
+            # Poll config
+            config = get_with_retry(f"{BACKEND_URL}/api/ml/config")
+            force_retrain = False
+            min_training_samples = MIN_TRAINING_SAMPLES
+            anomaly_threshold = ANOMALY_THRESHOLD
+            if config:
+                force_retrain = config.get("forceRetrain", False)
+                min_training_samples = config.get("minTrainingSamples", MIN_TRAINING_SAMPLES)
+                anomaly_threshold = config.get("anomalyThreshold", ANOMALY_THRESHOLD)
+
+            now = time.time()
+            if force_retrain or (now - last_train_time >= TRAIN_INTERVAL_SECONDS):
+                print(f"[ml] starting training cycle. force_retrain={force_retrain}", flush=True)
+                samples = get_with_retry(f"{BACKEND_URL}/api/ml/packets/training") or []
+                buckets = _group_by_owner(samples)
+                total_owners_trained = 0
+                for owner, owner_samples in buckets.items():
+                    if len(owner_samples) < min_training_samples:
+                        print(f"[ml] owner={owner} only {len(owner_samples)} samples, need >={min_training_samples}",
+                              flush=True)
+                        continue
+                    flow = registry.flow_for(owner)
+                    X = np.array(
+                        [packet_to_features(p, flow) for p in owner_samples],
+                        dtype=float,
+                    )
+                    model = IsolationForest(
+                        n_estimators=100,
+                        contamination="auto",
+                        random_state=42,
+                    )
+                    model.fit(X)
+                    registry.update(owner, model, len(owner_samples))
+                    total_owners_trained += 1
+                    print(f"[ml] trained owner={owner} on {len(owner_samples)} samples (dim={X.shape[1]})",
                           flush=True)
-                    continue
-                flow = registry.flow_for(owner)
-                X = np.array(
-                    [packet_to_features(p, flow) for p in owner_samples],
-                    dtype=float,
-                )
-                model = IsolationForest(
-                    n_estimators=100,
-                    contamination="auto",
-                    random_state=42,
-                )
-                model.fit(X)
-                registry.update(owner, model, len(owner_samples))
-                total_owners_trained += 1
-                print(f"[ml] trained owner={owner} on {len(owner_samples)} samples (dim={X.shape[1]})",
-                      flush=True)
-            snap = registry.snapshot()
-            post_status({
-                "ready": bool(snap["owners"]),
-                "owners": snap["owners"],
-                "samples": sum(snap["samples_per_owner"].values()),
-                "samplesPerOwner": snap["samples_per_owner"],
-                "threshold": ANOMALY_THRESHOLD,
-                "featureDim": FEATURE_DIM,
-                "lastTrainedAt": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                "ownersTrainedThisCycle": total_owners_trained,
-            })
+                snap = registry.snapshot()
+                post_status({
+                    "ready": bool(snap["owners"]),
+                    "owners": snap["owners"],
+                    "samples": sum(snap["samples_per_owner"].values()),
+                    "samplesPerOwner": snap["samples_per_owner"],
+                    "threshold": anomaly_threshold,
+                    "featureDim": FEATURE_DIM,
+                    "lastTrainedAt": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "ownersTrainedThisCycle": total_owners_trained,
+                })
+                last_train_time = now
         except Exception as e:
             print(f"[ml] trainer error: {e}", flush=True)
-        time.sleep(TRAIN_INTERVAL_SECONDS)
+        time.sleep(5)
 
 
 def scorer_loop(registry):
     while True:
         try:
+            # Poll config to get dynamic anomaly threshold
+            config = get_with_retry(f"{BACKEND_URL}/api/ml/config")
+            anomaly_threshold = ANOMALY_THRESHOLD
+            if config and "anomalyThreshold" in config:
+                anomaly_threshold = float(config["anomalyThreshold"])
+
             batch = get_with_retry(f"{BACKEND_URL}/api/ml/packets/unscored") or []
             if not batch:
                 time.sleep(SCORE_INTERVAL_SECONDS)
@@ -306,7 +327,7 @@ def scorer_loop(registry):
                     updates.append({
                         "id": p["id"],
                         "score": float(s),
-                        "isAnomaly": bool(s < ANOMALY_THRESHOLD),
+                        "isAnomaly": bool(s < anomaly_threshold),
                     })
 
             if not updates:
@@ -321,7 +342,7 @@ def scorer_loop(registry):
                 data = r.json()
                 anomalies = sum(1 for u in updates if u["isAnomaly"])
                 print(f"[ml] scored {data.get('updated', 0)}, alerts={data.get('alerts', 0)}, "
-                      f"anomalies_in_batch={anomalies}", flush=True)
+                      f"anomalies_in_batch={anomalies} (threshold={anomaly_threshold})", flush=True)
             else:
                 print(f"[ml] score POST -> HTTP {r.status_code}: {r.text[:200]}", flush=True)
         except Exception as e:

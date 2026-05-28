@@ -26,6 +26,18 @@ public class DetectionRule {
     @Column(nullable = false)
     private String severity;       // CRITICAL, HIGH, MEDIUM, LOW
 
+    @Column(name = "rule_action", nullable = false)
+    private String ruleAction = "ALERT"; // ALERT, DROP, BLOCK_IP
+
+    @Column(name = "block_duration_seconds")
+    private Integer blockDurationSeconds = 0;
+
+    @Column(name = "rate_limit_count")
+    private Integer rateLimitCount;
+
+    @Column(name = "rate_limit_window_seconds")
+    private Integer rateLimitWindowSeconds;
+
     @Column(nullable = false)
     private boolean enabled = true;
 
