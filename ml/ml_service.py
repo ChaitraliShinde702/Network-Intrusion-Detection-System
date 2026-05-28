@@ -1,4 +1,4 @@
-"""NIDS.AI - ML scoring microservice.
+"""NexusShield - ML scoring microservice.
 
 Pulls recent LIVE packets from the backend, trains a per-owner IsolationForest
 on a rolling window of normal traffic, and scores newly-arrived packets in a
@@ -331,7 +331,7 @@ def scorer_loop(registry):
 
 def main():
     print("=" * 56, flush=True)
-    print(f"  NIDS.AI - ML scoring service", flush=True)
+    print(f"  NexusShield - ML scoring service", flush=True)
     print(f"  backend:        {BACKEND_URL}", flush=True)
     print(f"  model dir:      {MODEL_DIR}", flush=True)
     print(f"  train interval: {TRAIN_INTERVAL_SECONDS}s", flush=True)

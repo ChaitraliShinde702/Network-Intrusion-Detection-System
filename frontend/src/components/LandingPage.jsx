@@ -31,7 +31,7 @@ const LandingPage = () => {
                 display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                 padding: '20px 60px', borderBottom: '1px solid rgba(255,255,255,0.05)'
             }}>
-                <h1 className="text-gradient" style={{ fontSize: '22px', letterSpacing: '1px' }}>NIDS.AI</h1>
+                <h1 className="text-gradient" style={{ fontSize: '22px', letterSpacing: '1px' }}>NexusShield</h1>
                 <div style={{ display: 'flex', gap: '12px' }}>
                     {user ? (
                         <button onClick={() => navigate('/dashboard')} style={{
@@ -127,7 +127,7 @@ const LandingPage = () => {
 
             {/* Footer */}
             <footer style={{ textAlign: 'center', padding: '30px', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
-                <p style={{ color: 'var(--text-muted)', fontSize: '13px' }}>© 2026 NIDS.AI — Network Intrusion Detection System. Built for MCA Capstone.</p>
+                <p style={{ color: 'var(--text-muted)', fontSize: '13px' }}>© 2026 NexusShield — Network Intrusion Detection System. Built for MCA Capstone.</p>
             </footer>
         </div>
     );

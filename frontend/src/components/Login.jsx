@@ -29,7 +29,7 @@ const Login = () => {
             <div className="glass-panel" style={{ padding: '40px', width: '100%', maxWidth: '420px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
                 <div style={{ textAlign: 'center', marginBottom: '10px' }}>
                     <Network size={48} className="text-gradient" style={{ margin: '0 auto', marginBottom: '10px' }} />
-                    <h2 className="text-gradient">NIDS.AI Secure Access</h2>
+                    <h2 className="text-gradient">NexusShield Secure Access</h2>
                     <p style={{ color: 'var(--text-muted)', fontSize: '13px', marginTop: '5px' }}>
                         Login to your threat dashboard
                     </p>

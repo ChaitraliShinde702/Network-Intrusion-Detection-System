@@ -63,7 +63,7 @@ const Dashboard = ({ stats, alerts, packets }) => {
 
   const [consoleInput, setConsoleInput] = useState('');
   const [consoleLines, setConsoleLines] = useState([
-    { time: new Date().toLocaleTimeString(), text: "Initializing NIDS.AI Core Diagnostic Shell...", type: "system" },
+    { time: new Date().toLocaleTimeString(), text: "Initializing NexusShield Core Diagnostic Shell...", type: "system" },
     { time: new Date().toLocaleTimeString(), text: "Status: Connection established to secure WebSocket feed.", type: "system" },
     { time: new Date().toLocaleTimeString(), text: "Type 'help' to review available command line options.", type: "system" }
   ]);

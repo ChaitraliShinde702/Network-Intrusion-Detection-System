@@ -24,12 +24,12 @@ public class DataSeeder implements CommandLineRunner {
             User admin = new User();
             admin.setUsername("admin");
             admin.setPassword(passwordEncoder.encode("admin123"));
-            admin.setEmail("admin@nids.ai");
-            admin.setOrganization("NIDS Platform");
+            admin.setEmail("admin@nexusshield.com");
+            admin.setOrganization("NexusShield Platform");
             admin.setRole("ADMIN");
             admin.setEnabled(true);
             userRepository.save(admin);
-            System.out.println("[NIDS] Default admin account created (admin / admin123).");
+            System.out.println("[NexusShield] Default admin account created (admin / admin123).");
         }
 
         // --- Seed detection rules ---
@@ -74,6 +74,6 @@ public class DataSeeder implements CommandLineRunner {
         icmpRule.setEnabled(true);
         ruleRepository.save(icmpRule);
 
-        System.out.println("[NIDS] Seeded 3 default detection rules.");
+        System.out.println("[NexusShield] Seeded 3 default detection rules.");
     }
 }

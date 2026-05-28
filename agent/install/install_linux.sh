@@ -42,7 +42,7 @@ chmod 600 "$INSTALL_ETC/nids-config.json"
 
 cat > "$UNIT" <<EOF
 [Unit]
-Description=NIDS.AI Agent — network packet capture and reporting
+Description=NexusShield Agent — network packet capture and reporting
 After=network-online.target
 Wants=network-online.target
 

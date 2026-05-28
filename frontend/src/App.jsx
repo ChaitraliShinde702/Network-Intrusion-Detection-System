@@ -128,7 +128,7 @@ function AppLayout() {
       <aside className="sidebar glass-panel" style={{borderRadius: 0, borderTop: 0, borderBottom: 0, borderLeft: 0, display: 'flex', flexDirection: 'column'}}>
         <div>
           <h1 className="text-gradient" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Radar size={28} color="var(--accent-blue)" /> NIDS.AI
+            <Radar size={28} color="var(--accent-blue)" /> NexusShield
           </h1>
           <p style={{fontSize: 12, color: 'var(--text-muted)', marginTop: 4}}>Network Intrusion Detection</p>
         </div>

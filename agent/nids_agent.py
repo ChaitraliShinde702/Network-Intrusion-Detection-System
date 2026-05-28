@@ -516,7 +516,7 @@ class NidsAgent:
         print("[*] Agent stopped.", flush=True)
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="NIDS.AI Python Network Agent")
+    parser = argparse.ArgumentParser(description="NexusShield Python Network Agent")
     parser.add_argument("--url", required=False, help="NIDS Backend URL (e.g., http://localhost:8080)")
     parser.add_argument("--key", required=False, help="Your API Key from the dashboard")
     parser.add_argument("--synthetic", action="store_true", help="Use synthetic traffic generation")
@@ -603,7 +603,7 @@ if __name__ == "__main__":
     # Final validation
     if not server_url or not api_key:
         print("=" * 55)
-        print("  NIDS.AI Agent — Configuration Required")
+        print("  NexusShield Agent — Configuration Required")
         print("=" * 55)
         print()
         print("  No configuration found. Please either:")
