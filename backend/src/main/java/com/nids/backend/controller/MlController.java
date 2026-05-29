@@ -13,6 +13,8 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -41,7 +43,7 @@ public class MlController {
     private final AlertRepository alertRepository;
     private final SimpMessagingTemplate messagingTemplate;
 
-    @Value("${nids.ml.token:CHANGE_ME}")
+    @Value("${nids.ml.token:}")
     private String expectedToken;
 
     // Dynamic ML configurations held in-memory
@@ -54,7 +56,16 @@ public class MlController {
         new AtomicReference<>(Map.of("ready", false, "lastTrainedAt", "never", "samples", 0));
 
     private boolean authorized(String token) {
-        return expectedToken != null && expectedToken.equals(token);
+        // Fail closed: if no ML token is configured, reject every request rather
+        // than accepting a known/blank default. The token must be supplied via
+        // NIDS_ML_TOKEN and match the value the ML service sends.
+        if (expectedToken == null || expectedToken.isBlank() || token == null) {
+            return false;
+        }
+        // Constant-time comparison to avoid leaking the token via timing.
+        return MessageDigest.isEqual(
+                expectedToken.getBytes(StandardCharsets.UTF_8),
+                token.getBytes(StandardCharsets.UTF_8));
     }
 
     /** Unscored LIVE packets, oldest first, capped at 500. */
