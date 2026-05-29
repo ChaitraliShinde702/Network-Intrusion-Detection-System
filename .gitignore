@@ -75,7 +75,7 @@ spring.log
 *documentation*/
 NIDS_Documentation/
 NIDS_Documentation_Simplified/
-
+*presentation*/
 # ──────────────── Antigravity CLI ────────────────
 .antigravitycli/
 .antigravitycli*
