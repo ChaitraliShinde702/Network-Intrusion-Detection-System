@@ -6,6 +6,7 @@ import com.nids.backend.repository.UserRepository;
 import com.nids.backend.security.JwtTokenProvider;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -26,6 +27,29 @@ public class AuthController {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
+    /** Token lifetime; the auth cookie's Max-Age is kept in sync with this. */
+    @Value("${nids.jwt.expiration-ms:86400000}")
+    private long jwtExpirationMs;
+
+    /**
+     * Whether to mark the auth cookie Secure (HTTPS-only). Defaults to false so
+     * local HTTP development works; set NIDS_COOKIE_SECURE=true in production so
+     * the JWT cookie is never sent over plaintext HTTP.
+     */
+    @Value("${nids.cookie.secure:false}")
+    private boolean cookieSecure;
+
+    private String buildAuthCookie(String jwt, long maxAgeSeconds) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("jwt=").append(jwt)
+          .append("; Path=/; Max-Age=").append(maxAgeSeconds)
+          .append("; HttpOnly; SameSite=Lax");
+        if (cookieSecure) {
+            sb.append("; Secure");
+        }
+        return sb.toString();
+    }
+
     @PostMapping("/login")
     public ResponseEntity<?> authenticateUser(@RequestBody AuthRequest loginRequest, HttpServletResponse response) {
         try {
@@ -36,8 +60,9 @@ public class AuthController {
             SecurityContextHolder.getContext().setAuthentication(authentication);
             String jwt = tokenProvider.generateToken(loginRequest.getUsername());
 
-            // 900 seconds = 15 minutes
-            response.setHeader("Set-Cookie", "jwt=" + jwt + "; Path=/; Max-Age=900; HttpOnly; SameSite=Lax");
+            // Keep the cookie lifetime aligned with the token's actual expiry so
+            // the session doesn't appear to end while the token is still valid.
+            response.setHeader("Set-Cookie", buildAuthCookie(jwt, jwtExpirationMs / 1000));
 
             return ResponseEntity.ok().body("{\"message\": \"User successfully authenticated.\"}");
         } catch (org.springframework.security.core.AuthenticationException e) {
@@ -50,7 +75,7 @@ public class AuthController {
 
     @PostMapping("/logout")
     public ResponseEntity<?> logoutUser(HttpServletResponse response) {
-        response.setHeader("Set-Cookie", "jwt=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
+        response.setHeader("Set-Cookie", buildAuthCookie("", 0));
         return ResponseEntity.ok().body("{\"message\": \"User successfully logged out.\"}");
     }
 
