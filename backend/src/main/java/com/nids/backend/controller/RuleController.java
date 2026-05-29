@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
@@ -18,6 +19,10 @@ import java.util.stream.Collectors;
 @RestController
 @RequestMapping("/api/rules")
 @RequiredArgsConstructor
+// Detection rules are global platform configuration. Only admins may view or
+// modify them — previously any authenticated user could create/edit/delete/toggle
+// rules and thereby disable detection for everyone.
+@PreAuthorize("hasRole('ADMIN')")
 public class RuleController {
 
     private final DetectionRuleRepository ruleRepository;

@@ -58,6 +58,10 @@ services:
       # generated and printed once to the backend logs — view with:
       #   docker compose logs backend | grep "GENERATED ADMIN PASSWORD"
       NIDS_ADMIN_PASSWORD: ${NIDS_ADMIN_PASSWORD:-}
+      # Web security. Set NIDS_COOKIE_SECURE=true behind HTTPS, and list your
+      # real frontend origin(s) in NIDS_CORS_ALLOWED_ORIGINS for production.
+      NIDS_COOKIE_SECURE: ${NIDS_COOKIE_SECURE:-false}
+      NIDS_CORS_ALLOWED_ORIGINS: ${NIDS_CORS_ALLOWED_ORIGINS:-http://localhost,http://localhost:80,http://localhost:5173,http://localhost:3000}
       TZ: Asia/Kolkata
     ports:
       - "8080:8080"
