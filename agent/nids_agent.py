@@ -437,7 +437,15 @@ class NidsAgent:
     def _sender_loop(self):
         batch = []
         headers = {"X-API-Key": self.api_key, "Content-Type": "application/json"}
-        
+
+        # When the backend is unreachable we keep the unsent batch and retry it
+        # instead of dropping it. Bound the buffer so a prolonged outage can't
+        # exhaust memory — oldest packets are dropped first (and we log it, never
+        # silently). Also space out retries so we don't hammer a down server.
+        max_buffer = max(self.max_batch_size * 20, 1000)
+        send_failed = False
+        retry_after = 0.0
+
         while self.is_running:
             try:
                 # Try to get a packet from the queue, wait up to 0.1s
@@ -448,14 +456,34 @@ class NidsAgent:
 
             current_time = time.time()
             time_since_flush = current_time - self.last_flush_time
-            
+
             # Flush if batch is full OR time interval reached and batch is not empty
-            if len(batch) >= self.max_batch_size or (time_since_flush >= self.flush_interval and len(batch) > 0):
-                self._send_batch(batch, headers)
-                batch = []
+            should_flush = (len(batch) >= self.max_batch_size
+                            or (time_since_flush >= self.flush_interval and len(batch) > 0))
+
+            # After a failure, wait until the backoff window passes before retrying.
+            if should_flush and send_failed and current_time < retry_after:
+                should_flush = False
+
+            if should_flush:
                 self.last_flush_time = current_time
+                if self._send_batch(batch, headers):
+                    batch = []
+                    send_failed = False
+                else:
+                    # Keep the batch for the next attempt rather than dropping it.
+                    send_failed = True
+                    retry_after = current_time + self.flush_interval
+                    if len(batch) > max_buffer:
+                        dropped = len(batch) - max_buffer
+                        batch = batch[-max_buffer:]
+                        print(f"[-] Send buffer full ({max_buffer}) — dropped "
+                              f"{dropped} oldest packet(s) after repeated failures.", flush=True)
 
     def _send_batch(self, batch, headers):
+        """Send a batch of packets. Returns True if the batch is done with (sent
+        successfully, or auth failed and we're shutting down), False if it should
+        be retried (network error or transient server error)."""
         try:
             url = f"{self.server_url}/api/agent/packets"
             response = requests.post(url, json=batch, headers=headers, timeout=5)
@@ -464,13 +492,19 @@ class NidsAgent:
                 data = response.json()
                 if "blockedIps" in data:
                     self._update_blocked_ips(data["blockedIps"])
+                return True
             elif response.status_code == 401:
                 print("[-] Error: Unauthorized. Please check your API key.", flush=True)
                 self.is_running = False
+                return True  # fatal — stop; no point retrying
             else:
-                print(f"[-] Server returned status code: {response.status_code}", flush=True)
+                print(f"[-] Server returned status code: {response.status_code}. "
+                      f"Will retry {len(batch)} packet(s).", flush=True)
+                return False
         except requests.exceptions.RequestException as e:
-            print(f"[-] Failed to send to server: {e}", flush=True)
+            print(f"[-] Failed to send to server: {e}. "
+                  f"Will retry {len(batch)} packet(s).", flush=True)
+            return False
 
     def start(self):
         if self.synthetic:
