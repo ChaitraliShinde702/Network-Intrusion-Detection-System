@@ -16,17 +16,19 @@ services:
     container_name: nids-db
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_ROOT_PASSWORD: ${NIDS_DB_ROOT_PASSWORD:?set NIDS_DB_ROOT_PASSWORD in your .env}
       MYSQL_DATABASE: nids
-      MYSQL_USER: nids_user
-      MYSQL_PASSWORD: nids_pass
+      MYSQL_USER: ${NIDS_DB_USER:-nids_user}
+      MYSQL_PASSWORD: ${NIDS_DB_PASSWORD:?set NIDS_DB_PASSWORD in your .env}
       TZ: Asia/Kolkata
     ports:
       - "3307:3306"           # Expose on 3307 to avoid conflicts with local MySQL
     volumes:
       - nids_mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass"]
+      # $$ escapes to a literal $ so the value is read from the container's env
+      # rather than being interpolated by compose (keeps the password out of the file).
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p\"$$MYSQL_ROOT_PASSWORD\""]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -43,11 +45,19 @@ services:
         condition: service_healthy
     environment:
       SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/nids?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Kolkata
-      SPRING_DATASOURCE_USERNAME: nids_user
-      SPRING_DATASOURCE_PASSWORD: nids_pass
+      SPRING_DATASOURCE_USERNAME: ${NIDS_DB_USER:-nids_user}
+      SPRING_DATASOURCE_PASSWORD: ${NIDS_DB_PASSWORD:?set NIDS_DB_PASSWORD in your .env}
       SPRING_JPA_HIBERNATE_DDL_AUTO: update
       NIDS_AGENT_BINARIES_DIR: /opt/nids/agents
-      NIDS_ML_TOKEN: ${NIDS_ML_TOKEN:-local-dev-ml-secret}
+      NIDS_ML_TOKEN: ${NIDS_ML_TOKEN:?set NIDS_ML_TOKEN in your .env}
+      # JWT signing secret. Set NIDS_JWT_SECRET in your shell or a .env file
+      # (>= 32 chars). If unset, the backend generates a random key at startup
+      # and sessions are invalidated on each restart.
+      NIDS_JWT_SECRET: ${NIDS_JWT_SECRET:-}
+      # Initial admin password (first boot only). If unset, a random password is
+      # generated and printed once to the backend logs — view with:
+      #   docker compose logs backend | grep "GENERATED ADMIN PASSWORD"
+      NIDS_ADMIN_PASSWORD: ${NIDS_ADMIN_PASSWORD:-}
       TZ: Asia/Kolkata
     ports:
       - "8080:8080"
@@ -79,7 +89,7 @@ services:
       - backend
     environment:
       BACKEND_URL: http://backend:8080
-      ML_TOKEN: ${NIDS_ML_TOKEN:-local-dev-ml-secret}
+      ML_TOKEN: ${NIDS_ML_TOKEN:?set NIDS_ML_TOKEN in your .env}
       TRAIN_INTERVAL_SECONDS: 900
       SCORE_INTERVAL_SECONDS: 60
       ANOMALY_THRESHOLD: -0.10

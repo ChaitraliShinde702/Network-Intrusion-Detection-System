@@ -5,9 +5,13 @@ import com.nids.backend.model.User;
 import com.nids.backend.repository.DetectionRuleRepository;
 import com.nids.backend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+
+import java.security.SecureRandom;
+import java.util.Base64;
 
 @Component
 @RequiredArgsConstructor
@@ -17,19 +21,47 @@ public class DataSeeder implements CommandLineRunner {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
+    @Value("${nids.admin.username:admin}")
+    private String adminUsername;
+
+    /**
+     * Initial admin password. Supplied via NIDS_ADMIN_PASSWORD. Intentionally has
+     * no default: shipping a known password (the old "admin123") means every
+     * deployment is trivially compromised. If left blank, a strong random
+     * password is generated and printed ONCE to the logs on first boot — copy it,
+     * log in, and change it. Only used when the admin account does not yet exist.
+     */
+    @Value("${nids.admin.password:}")
+    private String adminPassword;
+
     @Override
     public void run(String... args) {
         // --- Seed default admin account ---
-        if (userRepository.findByUsername("admin").isEmpty()) {
+        if (userRepository.findByUsername(adminUsername).isEmpty()) {
+            String configured = adminPassword == null ? "" : adminPassword.trim();
+            boolean generated = configured.isEmpty();
+            String rawPassword = generated ? generateRandomPassword() : configured;
+
             User admin = new User();
-            admin.setUsername("admin");
-            admin.setPassword(passwordEncoder.encode("admin123"));
+            admin.setUsername(adminUsername);
+            admin.setPassword(passwordEncoder.encode(rawPassword));
             admin.setEmail("admin@nexusshield.com");
             admin.setOrganization("NexusShield Platform");
             admin.setRole("ADMIN");
             admin.setEnabled(true);
             userRepository.save(admin);
-            System.out.println("[NexusShield] Default admin account created (admin / admin123).");
+
+            if (generated) {
+                System.out.println("====================================================================");
+                System.out.println("[NexusShield] Created admin account '" + adminUsername + "'.");
+                System.out.println("[NexusShield] GENERATED ADMIN PASSWORD: " + rawPassword);
+                System.out.println("[NexusShield] This is shown ONCE. Save it and change it after login.");
+                System.out.println("[NexusShield] Set NIDS_ADMIN_PASSWORD to choose your own next time.");
+                System.out.println("====================================================================");
+            } else {
+                System.out.println("[NexusShield] Created admin account '" + adminUsername
+                        + "' from NIDS_ADMIN_PASSWORD.");
+            }
         }
 
         // --- Seed detection rules ---
@@ -91,5 +123,12 @@ public class DataSeeder implements CommandLineRunner {
         ruleRepository.save(ransomwareRule);
 
         System.out.println("[NexusShield] Seeded 4 default detection rules.");
+    }
+
+    /** Generates a URL-safe, ~24-character random password (18 bytes of entropy). */
+    private String generateRandomPassword() {
+        byte[] bytes = new byte[18];
+        new SecureRandom().nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 }

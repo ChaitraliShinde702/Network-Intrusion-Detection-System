@@ -23,7 +23,12 @@ import requests
 from sklearn.ensemble import IsolationForest
 
 BACKEND_URL = os.environ.get("BACKEND_URL", "http://backend:8080").rstrip("/")
-ML_TOKEN = os.environ.get("ML_TOKEN", "CHANGE_ME")
+# No default: the token must match the backend's NIDS_ML_TOKEN. A blank token
+# means every request is rejected (the backend fails closed), so warn loudly.
+ML_TOKEN = os.environ.get("ML_TOKEN", "")
+if not ML_TOKEN:
+    print("[ml_service] WARNING: ML_TOKEN is not set — the backend will reject all "
+          "requests. Set NIDS_ML_TOKEN in your environment / .env file.", flush=True)
 TRAIN_INTERVAL_SECONDS = int(os.environ.get("TRAIN_INTERVAL_SECONDS", "900"))
 SCORE_INTERVAL_SECONDS = int(os.environ.get("SCORE_INTERVAL_SECONDS", "60"))
 ANOMALY_THRESHOLD = float(os.environ.get("ANOMALY_THRESHOLD", "-0.10"))
