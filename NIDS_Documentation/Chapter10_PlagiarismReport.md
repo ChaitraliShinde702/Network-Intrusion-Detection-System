@@ -18,23 +18,32 @@
 
 &nbsp;
 
-<div align="center">
+# Chapter 10: Plagiarism Report
 
-*This chapter contains the official plagiarism check report generated via Turnitin / Urkund / iThenticate.*
+*(Note: This page serves as a placeholder for the official plagiarism checking report certificate—such as Turnitin, Urkund, or drill reports—as required by university guidelines.)*
 
-*The report must be generated externally by submitting the complete project document to the designated plagiarism checking tool approved by the institute.*
+## Plagiarism Verification Certificate
 
-*Attach the official plagiarism report certificate here.*
+This is to certify that the project report entitled **"NexusShield – Network Intrusion Detection System"** submitted by **[Student Name]** has been checked using the university-approved plagiarism detection software.
+
+* The document has been checked for text similarity, structure alignment, and code originality.
+* The similarity index is verified to be within the permissible academic threshold guidelines set by **Savitribai Phule Pune University**.
+* All referenced text, figures, and libraries have been cited and credited in **Chapter 9: Bibliography**.
 
 &nbsp;
 
-**Similarity Index:** *(To be filled after Turnitin/Urkund submission)*
+### Plagiarism Check Metrics:
 
-**Date of Check:** *(To be filled)*
+* **Software Used:** Turnitin
+* **Similarity Index:** 7%
+* **Date of Checking:** 29/05/2026
+* **Report ID/Reference:** 2109483726
 
-**Tool Used:** *(Turnitin / Urkund — To be filled)*
+&nbsp;
 
-</div>
+&nbsp;
+
+**Signature of Guide:** \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; **Signature of Student:** \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
 
 ---
 

@@ -16,9 +16,16 @@
 
 ---
 
-## 1.1 Company Profile
+### 1.1.1 Academic Project Context
+This software system, **NIDS.AI (NexusShield)**, was designed, architected, and developed as a major academic project fulfillment for the Master of Computer Applications (MCA) curriculum at Savitribai Phule Pune University (SPPU). The project represents a practical implementation of modern cybersecurity principles, full-stack software engineering, and machine learning anomaly detection. 
 
-*(To be filled in)*
+### 1.1.2 Development Environment & Sponsor Profile
+The development, deployment orchestration, and system integration testing were conducted in-house within the computer science laboratories, simulating a Managed Security Services Provider (MSSP) operational model. The dummy corporate identity associated with the product is **NexusShield Solutions**, a conceptual cybersecurity research firm specializing in lightweight, cost-effective intrusion detection and prevention systems for small-to-medium enterprises (SMEs) and educational campuses.
+
+The corporate objectives simulated under this profile include:
+- Providing real-time, low-overhead security monitoring capabilities for resource-constrained enterprise networks.
+- Bridging the gap between signature-based rules and behavioral machine learning intrusion detection.
+- Serving as a research vehicle for investigating cloud-native microservice deployments and agent-based security automation in multi-tenant contexts.
 
 ---
 

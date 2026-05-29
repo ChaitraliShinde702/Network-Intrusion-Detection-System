@@ -69,3 +69,14 @@ spring.log
 *.tmp
 *.bak
 *.orig
+
+# ──────────────── Documentation ────────────────
+*Documentation*/
+*documentation*/
+NIDS_Documentation/
+NIDS_Documentation_Simplified/
+
+# ──────────────── Antigravity CLI ────────────────
+.antigravitycli/
+.antigravitycli*
+
